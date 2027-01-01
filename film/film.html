@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<style>
+  @font-face { font-family: 'Outfit'; src: url('assets/Outfit.ttf') format('truetype'); font-weight: 100 900; }
+  @font-face { font-family: 'YLight'; src: url('assets/msyhl.ttc') format('truetype'); font-weight: 300; }
+  @font-face { font-family: 'YM'; src: url('assets/msyh.ttc') format('truetype'); font-weight: 400 700; }
+  @font-face { font-family: 'SerifIt'; src: url('assets/SerifItalic.ttf') format('truetype'); font-style: italic; }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+  body { font-family: 'YLight', 'Microsoft YaHei', sans-serif; -webkit-font-smoothing: antialiased; }
+
+  .scene { position: absolute; inset: 0; width: 1920px; height: 1080px; overflow: hidden; display: none; }
+
+  /* phone mockup */
+  .phone { position: absolute; background: #111318; border-radius: 58px; padding: 13px; box-shadow: 0 50px 100px rgba(10,16,32,0.20), 0 14px 30px rgba(10,16,32,0.10), 0 0 0 1.5px rgba(210,220,235,0.7); will-change: transform, opacity; }
+  .phone .scr { width: 100%; height: 100%; border-radius: 45px; overflow: hidden; position: relative; background: #fff; }
+  .phone .scr img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+  /* scene 1 */
+  #s1 { background: #000; display: block; }
+  #s1Glow { position: absolute; width: 1400px; height: 900px; left: 260px; top: 90px; background: radial-gradient(ellipse at center, rgba(110,147,200,0.11) 0%, rgba(110,147,200,0) 65%); }
+  #s1L1 { position: absolute; left: 0; right: 0; top: 370px; text-align: center; font-size: 74px; font-weight: 300; color: #fff; letter-spacing: 4px; }
+  #s1L2 { position: absolute; left: 0; right: 0; top: 505px; text-align: center; font-size: 106px; font-weight: 300; color: #fff; letter-spacing: 5px; }
+
+  /* scene 2 */
+  #s2 { background: #fff; }
+  #s2Word { position: absolute; left: 0; top: 0; font-family: 'Outfit', sans-serif; font-weight: 560; font-size: 150px; color: #10141D; letter-spacing: -5px; white-space: nowrap; transform-origin: 0 0; }
+  #s2Word .wch { display: inline-block; }
+  #s2Dot { display: inline-block; width: 26px; height: 26px; border-radius: 50%; background: #6E93C8; margin-left: 2px; transform-origin: 50% 80%; }
+  #s2Sub { position: absolute; left: 205px; top: 560px; font-size: 88px; color: #10141D; letter-spacing: 1px; font-weight: 300; }
+
+  /* scene 3 */
+  #s3 { background: #fff; }
+  #s3T1, #s3T2 { position: absolute; left: 0; right: 0; top: 74px; text-align: center; font-size: 96px; color: #10141D; letter-spacing: 3px; font-weight: 300; }
+  #s3Track { position: absolute; left: 0; top: 238px; height: 780px; display: flex; align-items: center; will-change: transform; }
+  .gCard { width: 340px; height: 748px; flex-shrink: 0; margin-right: 52px; border-radius: 50px; background: #fff; border: 5px solid #141821; overflow: hidden; position: relative; box-shadow: 0 34px 70px rgba(15,25,50,0.14), 0 6px 18px rgba(15,25,50,0.08); }
+  .gCard img { width: 100%; height: 100%; object-fit: cover; }
+
+  /* scene 4 */
+  #s4 { background: #10142a; }
+  #s4Bg { position: absolute; left: -100px; top: -120px; width: 2120px; height: 1342px; background-image: url('assets/glass_poster.jpg'); background-size: cover; background-position: center; filter: saturate(1.35) brightness(0.88); will-change: transform; }
+  #s4Tint { position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(20,28,60,0.05) 30%, rgba(12,16,40,0.62) 100%); }
+  #s4Title { position: absolute; left: 0; right: 0; top: 152px; text-align: center; color: #fff; font-size: 112px; font-weight: 300; letter-spacing: 18px; text-shadow: 0 4px 30px rgba(0,0,0,0.25); }
+  #s4Lens { position: absolute; left: 320px; top: 445px; width: 1280px; height: 288px; border-radius: 72px; overflow: hidden;
+    box-shadow: 0 40px 80px rgba(5,10,30,0.38), inset 0 2px 2px rgba(255,255,255,0.95), inset 0 -3px 4px rgba(255,255,255,0.55), inset 3px 0 5px rgba(255,120,150,0.35), inset -3px 0 5px rgba(100,180,255,0.4), inset 0 0 0 1.5px rgba(255,255,255,0.6);
+    backdrop-filter: blur(1.5px) saturate(1.5); -webkit-backdrop-filter: blur(1.5px) saturate(1.5); will-change: transform, left; }
+  #s4LensBg { position: absolute; width: 2120px; height: 1342px; background-position: center; left: 0; top: 0; background-image: url('assets/glass_poster.jpg'); background-size: cover; background-position: center; filter: saturate(1.35) brightness(0.95); }
+  #s4Sweep { position: absolute; top: -200px; width: 220px; height: 700px; transform: rotate(24deg); background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.55) 50%, rgba(255,255,255,0) 100%); }
+
+  /* scene 5 */
+  #s5 { background: #000; }
+  #s5Canvas { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+  #s5L1 { position: absolute; left: 0; right: 0; top: 710px; text-align: center; font-size: 66px; color: #9DA9C0; letter-spacing: 4px; font-weight: 300; }
+  #s5L2 { position: absolute; left: 0; right: 0; top: 812px; text-align: center; font-size: 82px; color: #fff; letter-spacing: 5px; font-weight: 300; }
+
+  /* scene 6 */
+  #s6 { background: #fff; }
+  #s6Ring { position: absolute; left: 340px; top: 540px; width: 200px; height: 200px; margin-left: -100px; margin-top: -100px; border-radius: 50%; border: 2px solid rgba(110,147,200,0.25); }
+  #s6Word { position: absolute; left: 200px; top: 450px; font-size: 140px; font-weight: 600; color: #10141D; letter-spacing: -2px; font-family: 'YM', sans-serif; }
+  #s6Idx { position: absolute; left: 206px; top: 375px; font-family: 'Outfit', sans-serif; font-size: 28px; font-weight: 600; color: #6E93C8; letter-spacing: 4px; }
+  #s6Phone { left: 1240px; top: 140px; width: 380px; height: 822px; border-radius: 58px; }
+
+  /* scene 7 */
+  #s7 { background: #fff; }
+  #s7Icon { position: absolute; left: 842px; top: 200px; width: 236px; height: 236px; border-radius: 54px; overflow: hidden; background: #fff; box-shadow: 0 28px 60px rgba(20,40,80,0.14), 0 4px 14px rgba(20,40,80,0.08), inset 0 0 0 1px rgba(225,232,242,0.9); }
+  #s7Icon img { width: 100%; height: 100%; object-fit: cover; transform: scale(1.3); }
+  #s7Word { position: absolute; left: 0; right: 0; top: 505px; text-align: center; font-family: 'Outfit', sans-serif; font-weight: 560; font-size: 158px; color: #10141D; letter-spacing: -6px; }
+  #s7Sub { position: absolute; left: 0; right: 0; top: 735px; text-align: center; font-family: 'Outfit', sans-serif; font-size: 28px; color: #8B95A7; letter-spacing: 3px; }
+</style>
+</head>
+<body>
+
+<div class="scene" id="s1" style="display:block">
+  <div id="s1Glow"></div>
+  <div id="s1L1">有些话，</div>
+  <div id="s1L2">只想说给 TA 听。</div>
+</div>
+
+<div class="scene" id="s2">
+  <div id="s2Word"></div>
+  <div id="s2Sub">留在本机。</div>
+  <div class="phone" id="s2Phone" style="width:404px;height:874px;left:1210px;top:104px"><div class="scr"><img src="assets/s7_chat.png"></div></div>
+</div>
+
+<div class="scene" id="s3">
+  <div id="s3T1">语气，像 TA。</div>
+  <div id="s3T2">记忆，也是。</div>
+  <div id="s3Track">
+    <div class="gCard"><img src="assets/s1_home.png"></div>
+    <div class="gCard"><img src="assets/s7_chat.png"></div>
+    <div class="gCard"><img src="assets/s5_api.png"></div>
+    <div class="gCard"><img src="assets/s9_memory.png"></div>
+    <div class="gCard"><img src="assets/s2_import.png"></div>
+  </div>
+</div>
+
+<div class="scene" id="s4">
+  <div id="s4Bg"></div>
+  <div id="s4Tint"></div>
+  <div id="s4TitleHalo" style="position:absolute;left:460px;top:60px;width:1000px;height:360px;background:radial-gradient(ellipse at center, rgba(10,14,34,0.62) 0%, rgba(10,14,34,0) 70%);"></div>
+  <div id="s4Title">液态玻璃</div>
+  <div id="s4Lens">
+    <div id="s4LensBg"></div>
+    <div id="s4Sweep"></div>
+  </div>
+</div>
+
+<div class="scene" id="s5">
+  <canvas id="s5Canvas" width="1920" height="1080"></canvas>
+  <div id="s5L1">只录一次。</div>
+  <div id="s5L2">一直是 TA 的声音。</div>
+</div>
+
+<div class="scene" id="s6">
+  <div id="s6Ring"></div>
+  <div id="s6Idx">01</div>
+  <div id="s6Word">本机记忆</div>
+  <div class="phone" id="s6Phone">
+    <div class="scr">
+      <img src="assets/s9_memory.png" class="s6i">
+      <img src="assets/s7_chat.png" class="s6i">
+      <img src="assets/s8_reply.png" class="s6i">
+      <img src="assets/s5_api.png" class="s6i">
+    </div>
+  </div>
+</div>
+
+<div class="scene" id="s7">
+  <div id="s7Icon"><img src="assets/icon_raw.png"></div>
+  <div id="s7Word"></div>
+  <div id="s7Sub">solace for Android</div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const clamp = v => Math.max(0, Math.min(1, v));
+const lerp = (a, b, u) => a + (b - a) * u;
+const easeOutQuint = u => { const x = 1 - clamp(u); return 1 - x*x*x*x*x; };
+const easeInOutCubic = u => { u = clamp(u); return u < 0.5 ? 4*u*u*u : 1 - Math.pow(-2*u + 2, 3)/2; };
+const easeOutBack = u => { u = clamp(u); const c1 = 1.35, c3 = c1 + 1, x = u - 1; return 1 + c3*x*x*x + c1*x*x; };
+
+function fillWord(el, txt, dotColor) {
+  el.innerHTML = '';
+  const letters = [];
+  for (const ch of txt) {
+    const s = document.createElement('span');
+    s.className = 'wch'; s.textContent = ch;
+    el.appendChild(s); letters.push(s);
+  }
+  const d = document.createElement('span');
+  d.id = el.id + '_dot';
+  d.style.cssText = `display:inline-block;width:${Math.round(parseFloat(getComputedStyle(el).fontSize)*0.155)}px;height:${Math.round(parseFloat(getComputedStyle(el).fontSize)*0.155)}px;border-radius:50%;background:${dotColor};margin-left:6px;vertical-align:baseline;transform-origin:50% 85%`;
+  el.appendChild(d);
+  return { letters, dot: d };
+}
+const w2 = fillWord($('s2Word'), 'solace', '#6E93C8');
+const w7 = fillWord($('s7Word'), 'solace', '#6E93C8');
+w7.dot.style.width = '24px'; w7.dot.style.height = '24px';
+
+const scenes = ['s1','s2','s3','s4','s5','s6','s7'];
+const s6Imgs = Array.from(document.querySelectorAll('.s6i'));
+const s6Words = [
+  { t: '本机记忆', font: "'YM', sans-serif" },
+  { t: '声线克隆', font: "'YM', sans-serif" },
+  { t: '小号代回', font: "'YM', sans-serif" },
+  { t: 'Key 直连', font: "'Outfit', sans-serif" }
+];
+
+window.setFrame = function(t) {
+  let active = 0;
+  if (t < 4) active = 0;
+  else if (t < 8) active = 1;
+  else if (t < 12) active = 2;
+  else if (t < 16) active = 3;
+  else if (t < 20) active = 4;
+  else if (t < 24) active = 5;
+  else active = 6;
+  scenes.forEach((id, i) => { $(id).style.display = i === active ? 'block' : 'none'; });
+
+  if (active === 0) {
+    const u1 = easeOutQuint((t - 0.3) / 0.85);
+    const u2 = easeOutQuint((t - 2.0) / 0.8);
+    const fadeOut = 1 - easeInOutCubic((t - 3.5) / 0.5);
+    const l1Shift = lerp(0, -26, easeInOutCubic((t - 2.0) / 0.6));
+    $('s1L1').style.opacity = (u1 * fadeOut).toFixed(3);
+    $('s1L1').style.transform = `translateY(${((1 - u1) * 34 + l1Shift).toFixed(2)}px)`;
+    $('s1L1').style.color = `rgb(${Math.round(lerp(255, 125, u2))},${Math.round(lerp(255, 134, u2))},${Math.round(lerp(255, 150, u2))})`;
+    $('s1L2').style.opacity = (u2 * fadeOut).toFixed(3);
+    $('s1L2').style.transform = `translateY(${((1 - u2) * 46).toFixed(2)}px)`;
+    $('s1Glow').style.opacity = (0.7 + 0.3 * Math.sin(t * 2.2)).toFixed(3);
+  }
+
+  if (active === 1) {
+    const lt = t - 4.0;
+    // wordmark morphs from center to left-top
+    const move = easeInOutCubic((lt - 0.95) / 0.85);
+    const sc = lerp(1.0, 0.86, move);
+    const x = lerp(665, 198, move), y = lerp(380, 378, move);
+    $('s2Word').style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${sc.toFixed(4)})`;
+    w2.letters.forEach((el, i) => {
+      const u = easeOutQuint((lt - 0.05 - i * 0.055) / 0.65);
+      el.style.opacity = u.toFixed(3);
+      el.style.transform = `translateY(${((1 - u) * 60).toFixed(2)}px)`;
+    });
+    const du = easeOutBack((lt - 0.42) / 0.5);
+    w2.dot.style.opacity = clamp((lt - 0.42) / 0.1).toFixed(3);
+    w2.dot.style.transform = `scale(${Math.max(0.001, du).toFixed(3)})`;
+
+    const subU = easeOutQuint((lt - 1.5) / 0.8);
+    $('s2Sub').style.opacity = subU.toFixed(3);
+    $('s2Sub').style.transform = `translateY(${((1 - subU) * 40).toFixed(2)}px)`;
+
+    const pu = easeOutQuint((lt - 1.0) / 1.1);
+    const push = lerp(1.0, 1.035, clamp((lt - 2.2) / 1.8));
+    const py = lerp(1220, 104, pu);
+    $('s2Phone').style.transform = `translateY(${py.toFixed(1)}px) rotate(${lerp(-4, -1.5, move).toFixed(2)}deg) scale(${(push * lerp(0.96, 1, pu)).toFixed(4)})`;
+  }
+
+  if (active === 2) {
+    const lt = t - 8.0;
+    const swap = easeInOutCubic((lt - 1.85) / 0.65);
+    // card widths 304 + 76 margin = 380 step. Center card index 1 at start, index 3 after swap
+    const step = 340 + 52;
+    const startCenterIdx = 1, endCenterIdx = 3;
+    const curCenter = lerp(startCenterIdx, endCenterIdx, swap);
+    const tx = 960 - (curCenter * step + 170);
+    $('s3Track').style.transform = `translateX(${tx.toFixed(1)}px)`;
+    const cards = $('s3Track').children;
+    for (let i = 0; i < cards.length; i++) {
+      const dist = Math.abs(i - curCenter);
+      const s = lerp(1.03, 0.9, Math.min(1.5, dist) / 1.5);
+      const ty = Math.min(1.5, dist) * 34 + (1 - easeOutQuint((lt - i * 0.08) / 0.9)) * 120;
+      const rot = (i - curCenter) * 3.5 * (1 - Math.abs(swap - 0.5) * 0.6);
+      cards[i].style.transform = `translateY(${ty.toFixed(1)}px) scale(${s.toFixed(3)}) rotate(${rot.toFixed(2)}deg)`;
+    }
+    const u1 = easeOutQuint(lt / 0.6), out1 = 1 - easeInOutCubic((lt - 1.75) / 0.35);
+    $('s3T1').style.opacity = (u1 * out1).toFixed(3);
+    $('s3T1').style.transform = `translateY(${((1 - u1) * 30 - (1 - out1) * 30).toFixed(1)}px)`;
+    const u2 = easeOutQuint((lt - 2.15) / 0.6);
+    $('s3T2').style.opacity = u2.toFixed(3);
+    $('s3T2').style.transform = `translateY(${((1 - u2) * 40).toFixed(1)}px)`;
+  }
+
+  if (active === 3) {
+    const lt = t - 12.0;
+    const bx = Math.sin(lt * 0.6) * 90, by = Math.cos(lt * 0.45) * 35;
+    $('s4Bg').style.transform = `translate(${bx.toFixed(1)}px, ${by.toFixed(1)}px) scale(1.06)`;
+    const enter = easeOutBack(lt / 0.95);
+    const lx = 320 + Math.sin(lt * 1.15) * 150;
+    const ly = 445 + Math.cos(lt * 0.9) * 22;
+    const sc = lerp(0.85, 1.0, clamp(enter)) * (1 + 0.015 * Math.sin(lt * 2));
+    $('s4Lens').style.left = lx.toFixed(1) + 'px';
+    $('s4Lens').style.top = ly.toFixed(1) + 'px';
+    $('s4Lens').style.transform = `scale(${sc.toFixed(4)})`;
+    const cx = lx + 640, cy = ly + 144, P = 1.28;
+    const bgX = -(lx - (-100 + bx)) * P - (640 - 640 * P);
+    const bgY = -(ly - (-120 + by)) * P - (144 - 144 * P);
+    $('s4LensBg').style.transformOrigin = '0 0';
+    $('s4LensBg').style.transform = `translate(${bgX.toFixed(1)}px, ${bgY.toFixed(1)}px) scale(${P})`;
+    $('s4LensBg').style.left = '0px'; $('s4LensBg').style.top = '0px';
+
+    const sweepCycle = (lt % 2.0) / 1.2;
+    $('s4Sweep').style.left = lerp(-300, 1250, sweepCycle).toFixed(1) + 'px';
+    $('s4Sweep').style.opacity = sweepCycle <= 1 ? '1' : '0';
+
+    const tu = easeOutQuint((lt - 0.2) / 0.8);
+    $('s4Title').style.opacity = tu.toFixed(3);
+    $('s4Title').style.transform = `translateY(${((1 - tu) * 28).toFixed(1)}px)`;
+  }
+
+  if (active === 4) {
+    const lt = t - 16.0;
+    const cv = $('s5Canvas'), ctx = cv.getContext('2d');
+    ctx.clearRect(0, 0, 1920, 1080);
+    const fadeIn = easeOutQuint(lt / 0.6);
+    const beatPhase = (t * 2) % 1;
+    const pulse = Math.exp(-beatPhase * 5.5);
+    for (let line = 0; line < 7; line++) {
+      ctx.beginPath();
+      const tLine = line / 6;
+      const grad = ctx.createLinearGradient(260, 0, 1660, 0);
+      grad.addColorStop(0, 'rgba(110,147,200,0)');
+      grad.addColorStop(0.18, `rgba(110,147,200,${0.12 + tLine * 0.35})`);
+      grad.addColorStop(0.5, `rgba(185,220,255,${0.18 + tLine * 0.82})`);
+      grad.addColorStop(0.82, `rgba(110,147,200,${0.12 + tLine * 0.35})`);
+      grad.addColorStop(1, 'rgba(110,147,200,0)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = line === 6 ? 3.6 : 2.0;
+      const amp = (22 + pulse * 88) * (0.45 + tLine * 0.65) * fadeIn;
+      for (let x = 260; x <= 1660; x += 4) {
+        const u = (x - 260) / 1400;
+        const env = Math.pow(Math.sin(Math.PI * u), 2);
+        const spread = (line - 3) * 14;
+        const y = 450 + spread * env + Math.sin(u * 7.0 - lt * 5.2) * amp * env + Math.sin(u * 14.0 - lt * 8.4) * amp * 0.35 * env;
+        if (x === 260) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    const u1 = easeOutQuint((lt - 0.4) / 0.8);
+    $('s5L1').style.opacity = u1.toFixed(3);
+    $('s5L1').style.transform = `translateY(${((1 - u1) * 26).toFixed(1)}px)`;
+    const u2 = easeOutQuint((lt - 2.0) / 0.8);
+    $('s5L2').style.opacity = u2.toFixed(3);
+    $('s5L2').style.transform = `translateY(${((1 - u2) * 30).toFixed(1)}px)`;
+  }
+
+  if (active === 5) {
+    const lt = t - 20.0;
+    const idx = Math.min(3, Math.floor(lt));
+    const st = lt - idx;
+    const wu = easeOutBack(st / 0.42);
+    const wInfo = s6Words[idx];
+    if ($('s6Word').textContent !== wInfo.t) {
+      $('s6Word').textContent = wInfo.t;
+      $('s6Word').style.fontFamily = wInfo.font;
+      $('s6Idx').textContent = '0' + (idx + 1);
+    }
+    $('s6Word').style.opacity = clamp(st / 0.1).toFixed(3);
+    $('s6Word').style.transform = `translateY(${((1 - wu) * 52).toFixed(1)}px) scale(${lerp(1.06, 1, easeOutQuint(st / 0.4)).toFixed(4)})`;
+    s6Imgs.forEach((im, i) => { im.style.opacity = i === idx ? '1' : '0'; });
+    const ps = 1 + 0.025 * Math.exp(-st * 10);
+    $('s6Phone').style.transform = `scale(${ps.toFixed(4)})`;
+    $('s6Phone').style.opacity = '1';
+    const ringU = (st / 0.85);
+    const rs = 1 + ringU * 3.2;
+    $('s6Ring').style.transform = `scale(${rs.toFixed(3)})`;
+    $('s6Ring').style.opacity = ((1 - ringU) * 0.8).toFixed(3);
+  }
+
+  if (active === 6) {
+    const lt = t - 24.0;
+    const iu = easeOutBack(lt / 0.75);
+    const op = clamp(lt / 0.25);
+    $('s7Icon').style.opacity = op.toFixed(3);
+    $('s7Icon').style.transform = `translateY(${((1 - iu) * -46).toFixed(1)}px) scale(${lerp(0.88, 1, iu).toFixed(4)})`;
+    w7.letters.forEach((el, i) => {
+      const u = easeOutQuint((lt - 0.85 - i * 0.055) / 0.7);
+      el.style.opacity = u.toFixed(3);
+      el.style.transform = `translateY(${((1 - u) * 50).toFixed(2)}px)`;
+    });
+    const du = easeOutBack((lt - 1.25) / 0.5);
+    w7.dot.style.opacity = clamp((lt - 1.25) / 0.1).toFixed(3);
+    w7.dot.style.transform = `scale(${Math.max(0.001, du).toFixed(3)})`;
+    const su = easeOutQuint((lt - 1.7) / 0.7);
+    $('s7Sub').style.opacity = su.toFixed(3);
+  }
+};
+</script>
+</body>
+</html>

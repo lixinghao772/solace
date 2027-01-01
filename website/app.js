@@ -1,4 +1,4 @@
-const GITHUB_AUTHOR = 'https://github.com/chenling-ucas';
+const GITHUB_AUTHOR = 'https://github.com/lixinghao772';
 const GITHUB_REPO = 'https://github.com/lixinghao772/solace';
 
 document.querySelectorAll('[data-gh]').forEach(a => { a.href = GITHUB_REPO || GITHUB_AUTHOR; });
@@ -288,9 +288,11 @@ document.addEventListener('click', e => {
   const href = a.getAttribute('href');
   if (!href || href.startsWith('http')) return;
   e.preventDefault();
+  const isLocal = location.hostname === '127.0.0.1' || location.hostname === 'localhost';
+  const fallback = 'http://127.0.0.1:8765/' + href.replace(/^\.\//, '');
   fetch(href, { method: 'HEAD' }).then(r => {
-    window.location.href = r.ok ? new URL(href, location.href).href : 'http://127.0.0.1:8765/' + href.replace(/^\.\//, '');
-  }).catch(() => { window.location.href = 'http://127.0.0.1:8765/' + href.replace(/^\.\//, ''); });
+    window.location.href = r.ok ? new URL(href, location.href).href : (isLocal ? fallback : new URL(href, location.href).href);
+  }).catch(() => { window.location.href = isLocal ? fallback : new URL(href, location.href).href; });
 });
 
 renderPhone();
