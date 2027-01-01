@@ -82,7 +82,7 @@ fun Modifier.yuwenGlass(
     shape: Shape,
     tint: Color? = null,
     tintAlphaOverride: Float? = null,
-    shadowRadius: Dp = 26.dp,
+    shadowRadius: Dp = 16.dp,
     highlightBoost: Float = 1f,
     isBubble: Boolean = false
 ): Modifier {
@@ -127,17 +127,17 @@ fun Modifier.yuwenGlass(
         highlight = { Highlight.Default.copy(alpha = (0.95f * highlightBoost).coerceIn(0f, 1f)) },
         innerShadow = {
             InnerShadow(
-                4.dp,
-                DpOffset(0.dp, (-1.5).dp),
+                3.dp,
+                DpOffset(0.dp, (-1).dp),
                 Color.White,
-                if (p.isDark) 0.18f else 0.38f
+                if (p.isDark) 0.14f else 0.26f
             )
         },
         shadow = {
             Shadow(
-                radius = (shadowRadius * 1.35f).coerceAtMost(36.dp),
-                offset = DpOffset(0.dp, 5.dp),
-                color = Color.Black.copy(alpha = if (p.isDark) 0.34f else 0.10f * strength)
+                radius = shadowRadius.coerceAtMost(16.dp),
+                offset = DpOffset(0.dp, 1.5.dp),
+                color = Color.Black.copy(alpha = if (p.isDark) 0.30f else 0.05f * strength)
             )
         },
         onDrawSurface = {
@@ -152,7 +152,7 @@ fun GlassSurface(
     shape: Shape? = null,
     tint: Color? = null,
     tintAlphaOverride: Float? = null,
-    shadowRadius: Dp = 26.dp,
+    shadowRadius: Dp = 16.dp,
     onClick: (() -> Unit)? = null,
     backdropOverride: Backdrop? = null,
     contentPadding: PaddingValues = PaddingValues(16.dp),
@@ -160,12 +160,13 @@ fun GlassSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val s = SettingsRepo.settings.value
+    val p = LocalPalette.current
     val realShape = shape ?: RoundedCornerShape(s.glassCorner.dp.coerceIn(8.dp, 40.dp))
     val backdrop = backdropOverride ?: LocalBackdrop.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed && onClick != null) 0.965f else 1f, spring(dampingRatio = 0.62f, stiffness = 620f), label = "pressScale")
-    var m = modifier.graphicsLayer { scaleX = scale; scaleY = scale }.yuwenGlass(backdrop, realShape, tint, tintAlphaOverride, shadowRadius)
+    var m = modifier.graphicsLayer { scaleX = scale; scaleY = scale }.yuwenGlass(backdrop, realShape, tint, tintAlphaOverride, shadowRadius).border(0.6.dp, if (p.isDark) Color.White.copy(alpha = 0.12f) else Color(0xFFE1E6EE), realShape)
     if (onClick != null) m = m.clickable(interactionSource = interaction, indication = null, onClick = onClick)
     Box(modifier = m.padding(contentPadding), contentAlignment = contentAlignment, content = content)
 }

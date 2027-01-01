@@ -40,7 +40,7 @@ data class ChatBgPreset(
 )
 
 val CHAT_BG_PRESETS = listOf(
-    ChatBgPreset("跟随全局", 0xFFF4F5F7, 0xFF000000, emptyList(), emptyList()),
+    ChatBgPreset("跟随全局", 0xFFFFFFFF, 0xFF000000, emptyList(), emptyList()),
     ChatBgPreset("纯白", 0xFFFFFFFF, 0xFF000000, emptyList(), emptyList()),
     ChatBgPreset("浅灰", 0xFFF2F3F5, 0xFF0B0B0D, emptyList(), emptyList()),
     ChatBgPreset("浅蓝灰", 0xFFEEF3FA, 0xFF0A111C, emptyList(), emptyList()),
@@ -70,7 +70,7 @@ private data class Blob(val x: Float, val y: Float, val r: Float, val color: Col
 fun AmbientBackground(settings: AppSettings, p: YuwenPalette, modifier: Modifier = Modifier) {
     val img = rememberFileImage(if (settings.ambientStyle == 3) settings.ambientImagePath else "")
     Canvas(modifier = modifier.fillMaxSize()) {
-        val base = if (p.isDark) Color(0xFF000000) else Color(0xFFF4F5F7)
+        val base = if (p.isDark) Color(0xFF000000) else Color(0xFFFFFFFF)
         drawRect(base)
         if (settings.ambientStyle == 0) return@Canvas
         if (img != null) {
@@ -151,7 +151,7 @@ fun ChatBackgroundDialog(
                                     modifier = Modifier
                                         .size(48.dp)
                                         .clip(androidx.compose.foundation.shape.CircleShape)
-                                        .background(if (i == 0) Color(0xFFF4F5F7) else Color(cp.lightBase.toInt()))
+                                        .background(if (i == 0) Color(0xFFFFFFFF) else Color(cp.lightBase.toInt()))
                                         .then(if (sel) Modifier.border(2.dp, p.ink, androidx.compose.foundation.shape.CircleShape) else Modifier.border(1.dp, p.hairline, androidx.compose.foundation.shape.CircleShape)),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -188,7 +188,7 @@ fun ChatBackground(settings: AppSettings, p: YuwenPalette) {
     val preset = CHAT_BG_PRESETS.getOrElse(settings.chatBgPreset.coerceIn(0, CHAT_BG_PRESETS.lastIndex)) { CHAT_BG_PRESETS[0] }
     val img = rememberFileImage(if (settings.chatBgPreset == 5) settings.chatBgImagePath else "")
     if (preset.name == "跟随全局" && img == null && settings.ambientStyle == 0) {
-        Box(modifier = Modifier.fillMaxSize().background(if (p.isDark) Color(0xFF000000) else Color(0xFFF4F5F7)))
+        Box(modifier = Modifier.fillMaxSize().background(if (p.isDark) Color(0xFF000000) else Color(0xFFFFFFFF)))
         return
     }
     if (preset.name == "跟随全局" && img == null) {

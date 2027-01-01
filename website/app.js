@@ -134,7 +134,7 @@ function initWaves() {
   });
 }
 
-const SHA = '33f9e1be794c9d3000116e799d802caf06ad61f1b5a6b437c56252cc836f5173';
+const SHA = 'bf885631c1a4438182e358dbe20a510a096f05131ed95df3c26905f036d58071';
 function copyHash() {
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(SHA).then(showToast).catch(() => fallbackCopy(SHA));
@@ -158,44 +158,90 @@ function showToast() {
 const stage = document.getElementById('lensStage');
 const card = document.getElementById('lensCard');
 const lensBg = document.getElementById('lensBg');
-let lensPower = 1.13;
+const streamEl = document.getElementById('lensStream');
+const streamClone = document.getElementById('lensStreamClone');
+
+const STREAM_MSGS = [
+  ['ta', '下班路上看到晚霞了，粉紫色的特别好看'],
+  ['me', '又忘了拍照吧你'],
+  ['ta', '哼，光顾着拍给你看结果手滑了'],
+  ['me', '那周末我陪你去看，补回来'],
+  ['ta', '说定了！不许再临时加班'],
+  ['me', '拉钩。晚上想吃什么我给你带'],
+  ['ta', '想吃街口那家热乎乎的关东煮'],
+  ['me', '好，萝卜和鱼豆腐都给你加上'],
+];
+let streamHTML = '';
+
+let glassMode = 'liquid';
+const MODES = {
+  liquid: { power: 1.22 },
+  prism: { power: 1.44 },
+  frost: { power: 1.03 }
+};
+let lensPower = MODES.liquid.power;
+let sceneMode = 'poster';
 let lx = 28, ly = 32, dragging = false, lastDragEnd = 0, offX = 0, offY = 0;
-let bgFilter = '';
+let scrollY = 0, lastTick = performance.now();
 
 function syncLens() {
   if (!stage || !card) return;
   const sw = stage.clientWidth, sh = stage.clientHeight;
   const cw = card.offsetWidth, ch = card.offsetHeight;
+  const cx = lx + cw / 2, cy = ly + ch / 2;
+  const m = 'matrix(' + lensPower + ', 0, 0, ' + lensPower + ', ' + ((1 - lensPower) * cx).toFixed(2) + ', ';
   card.style.left = lx + 'px';
   card.style.top = ly + 'px';
-  lensBg.style.width = sw + 'px';
-  lensBg.style.height = sh + 'px';
-  lensBg.style.backgroundSize = 'cover';
-  lensBg.style.backgroundPosition = 'center';
-  lensBg.style.filter = bgFilter;
-  lensBg.style.left = (-lx) + 'px';
-  lensBg.style.top = (-ly) + 'px';
-  lensBg.style.transformOrigin = (cw / 2) + 'px ' + (ch / 2) + 'px';
-  lensBg.style.transform = 'scale(' + lensPower + ')';
+  const filt = glassMode === 'frost' ? 'blur(9px)' : (glassMode === 'prism' ? 'blur(0px) saturate(1.85)' : 'blur(0.4px) saturate(1.4)');
+  lensBg.style.filter = filt;
+  streamClone.style.filter = filt;
+  const contentEl = card.querySelector('.lens-content');
+  if (contentEl) contentEl.style.opacity = (sceneMode === 'stream') ? '0' : '1';
+  if (sceneMode === 'poster') {
+    lensBg.style.display = 'block';
+    streamClone.style.display = 'none';
+    lensBg.style.width = sw + 'px';
+    lensBg.style.height = sh + 'px';
+    lensBg.style.left = (-lx) + 'px';
+    lensBg.style.top = (-ly) + 'px';
+    lensBg.style.transform = m + '0px)';
+  } else {
+    lensBg.style.display = 'none';
+    streamClone.style.display = 'flex';
+    streamClone.style.left = (-lx) + 'px';
+    streamClone.style.top = (-ly) + 'px';
+    streamClone.style.width = sw + 'px';
+    streamClone.style.height = (sh * 3) + 'px';
+    streamClone.style.background = '#eef2fb';
+    const ty = lensPower * scrollY + (1 - lensPower) * cy;
+    streamClone.style.transform = m + ty.toFixed(2) + 'px)';
+  }
 }
 
-function setLensPower(v) {
-  lensPower = 1 + Number(v) / 100;
+function setGlassMode(mode, btn) {
+  glassMode = mode;
+  lensPower = MODES[mode].power;
+  card.classList.remove('mode-prism', 'mode-frost');
+  if (mode === 'prism') card.classList.add('mode-prism');
+  if (mode === 'frost') card.classList.add('mode-frost');
+  document.querySelectorAll('.glass-modes button[data-mode]').forEach(b => b.classList.toggle('on', b === btn));
   syncLens();
 }
 
-function resetLens() {
-  const order = ['', 'alt-1', 'alt-2'];
-  const cur = order.findIndex(c => stage.classList.contains(c));
-  stage.classList.remove('alt-1', 'alt-2');
-  const next = order[(cur + 1) % order.length];
-  if (next) stage.classList.add(next);
-  bgFilter = next === 'alt-1' ? 'hue-rotate(90deg) saturate(1.1)' : next === 'alt-2' ? 'hue-rotate(210deg) saturate(1.1)' : '';
+function toggleLensScene() {
+  sceneMode = sceneMode === 'poster' ? 'stream' : 'poster';
+  stage.classList.toggle('scene-stream', sceneMode === 'stream');
+  streamEl.style.display = sceneMode === 'stream' ? 'flex' : 'none';
   syncLens();
 }
 
 function initLens() {
   if (!stage || !card) return;
+  streamHTML = STREAM_MSGS.concat(STREAM_MSGS).map(m => `<div class="ms-row ${m[0] === 'me' ? 'right' : ''}"><div class="ms-b ${m[0]}">${m[1]}</div></div>`).join('');
+  streamEl.innerHTML = streamHTML;
+  streamClone.innerHTML = streamHTML;
+  streamClone.style.cssText = 'position:absolute;left:0;top:0;flex-direction:column;gap:10px;padding:14px 16px;display:none;';
+
   stage.addEventListener('pointerdown', e => {
     dragging = true;
     offX = e.clientX - card.getBoundingClientRect().left;
@@ -215,18 +261,25 @@ function initLens() {
   });
   window.addEventListener('resize', syncLens);
 
-  const floatLoop = now => {
+  const loop = now => {
+    const dt = Math.min(50, now - lastTick); lastTick = now;
+    if (sceneMode === 'stream' && streamEl.scrollHeight > 0) {
+      const half = streamEl.scrollHeight / 2;
+      scrollY -= dt * 0.028;
+      if (half > 0 && -scrollY >= half) scrollY += half;
+      streamEl.style.transform = 'translateY(' + scrollY + 'px)';
+    }
     if (!dragging && now - lastDragEnd > 3500) {
       const sw = stage.clientWidth, sh = stage.clientHeight;
       const t = now / 1000;
-      lx = sw * 0.5 - card.offsetWidth * 0.5 + Math.sin(t * 0.85) * (sw * 0.24);
-      ly = sh * 0.5 - card.offsetHeight * 0.5 + Math.cos(t * 1.15) * (sh * 0.2);
-      syncLens();
+      lx = sw * 0.5 - card.offsetWidth * 0.5 + Math.sin(t * 0.85) * (sw * 0.22);
+      ly = sh * 0.5 - card.offsetHeight * 0.5 + Math.cos(t * 1.15) * (sh * 0.18);
     }
-    requestAnimationFrame(floatLoop);
+    syncLens();
+    requestAnimationFrame(loop);
   };
   syncLens();
-  requestAnimationFrame(floatLoop);
+  requestAnimationFrame(loop);
 }
 
 document.addEventListener('click', e => {

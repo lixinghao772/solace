@@ -124,36 +124,69 @@ img { max-width: 100%; }
 .glass-feature { display: flex; flex-direction: column; }
 .glass-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px; }
 .glass-head h3 { margin-bottom: 0; }
-.glass-head span { font-size: 12px; color: var(--faint); }
+.glass-head span { font-size: 12px; color: var(--blue-deep); font-weight: 500; }
 .lens-stage {
-  position: relative; height: 218px; border-radius: 20px; overflow: hidden; flex: 1;
+  position: relative; height: 226px; border-radius: 20px; overflow: hidden; flex: 1;
   background: url('assets/glass_poster.jpg') center/cover no-repeat;
-  touch-action: none; user-select: none; cursor: grab;
+  touch-action: none; user-select: none;
 }
+.lens-stage.scene-stream { background: #eef2fb; }
+.lens-stream { position: absolute; left: 0; right: 0; top: 0; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; will-change: transform; }
+.ms-row { display: flex; }
+.ms-row.right { justify-content: flex-end; }
+.ms-b { max-width: 78%; padding: 9px 13px; border-radius: 16px; font-size: 12px; line-height: 1.5; font-weight: 500; }
+.ms-b.ta { background: #ffffff; color: #1e2635; box-shadow: 0 2px 6px rgba(50,70,110,0.06); border-bottom-left-radius: 5px; }
+.ms-b.me { background: #5b8ee6; color: #fff; border-bottom-right-radius: 5px; }
+
 .lens-card {
-  position: absolute; left: 30px; top: 34px; width: 248px; height: 126px; border-radius: 30px;
-  overflow: hidden; cursor: grab; touch-action: none;
+  position: absolute; left: 30px; top: 34px; width: 252px; height: 128px; border-radius: 32px;
+  overflow: hidden; cursor: grab; touch-action: none; transition: box-shadow .25s, background .25s, backdrop-filter .25s;
   box-shadow:
-    0 22px 36px -10px rgba(12,18,38,0.34),
-    0 4px 10px rgba(12,18,38,0.14),
-    inset 0 1.5px 1px rgba(255,255,255,0.92),
-    inset 0 -2px 3px rgba(255,255,255,0.5),
-    inset 2px 0 3px rgba(255,120,120,0.28),
-    inset -2px 0 3px rgba(90,150,255,0.34),
-    inset 0 0 0 1px rgba(255,255,255,0.55);
-  backdrop-filter: blur(2px) saturate(1.6);
-  -webkit-backdrop-filter: blur(2px) saturate(1.6);
+    0 20px 34px -12px rgba(12,18,38,0.36),
+    0 3px 8px rgba(12,18,38,0.12),
+    inset 0 1.5px 1px rgba(255,255,255,0.95),
+    inset 0 -2px 3px rgba(255,255,255,0.55),
+    inset 2px 0 3px rgba(255,110,110,0.25),
+    inset -2px 0 3px rgba(80,150,255,0.32),
+    inset 0 0 0 1px rgba(255,255,255,0.6);
+  backdrop-filter: blur(1px) saturate(1.7);
+  -webkit-backdrop-filter: blur(1px) saturate(1.7);
 }
 .lens-card:active { cursor: grabbing; }
-.lens-bg { position: absolute; background-image: url('assets/glass_poster.jpg'); background-size: cover; background-repeat: no-repeat; pointer-events: none; will-change: left, top; }
-.lens-glare { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(118deg, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0.08) 26%, rgba(255,255,255,0) 48%, rgba(255,255,255,0.14) 100%); border-radius: inherit; }
-.lens-content { position: absolute; left: 22px; right: 22px; bottom: 20px; z-index: 2; }
-.lc-pill { display: inline-block; font-size: 11px; color: #1d2638; background: rgba(255,255,255,0.55); padding: 3px 9px; border-radius: 99px; margin-bottom: 7px; backdrop-filter: blur(4px); }
-.lens-content b { display: block; font-size: 15px; font-weight: 600; color: #121824; letter-spacing: 0.2px; }
-.lens-bar { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 12px; color: var(--sub); }
-.lens-bar input { flex: 1; accent-color: var(--blue); }
-.lens-reset { border: 1px solid var(--line); background: #fff; border-radius: 99px; font-size: 11.5px; padding: 4px 11px; color: var(--sub); }
-.lens-reset:hover { color: var(--ink); border-color: #cbd1dc; }
+.lens-card.mode-prism {
+  border-radius: 36px;
+  box-shadow:
+    0 26px 44px -12px rgba(20,10,60,0.42),
+    0 4px 10px rgba(20,10,60,0.16),
+    inset 0 2px 2px rgba(255,255,255,1),
+    inset 0 -3px 4px rgba(255,255,255,0.7),
+    inset 3px 0 5px rgba(255,60,120,0.42),
+    inset -3px 0 5px rgba(0,140,255,0.45),
+    inset 0 0 0 1.5px rgba(255,255,255,0.75);
+  backdrop-filter: blur(0px) saturate(2.1);
+  -webkit-backdrop-filter: blur(0px) saturate(2.1);
+}
+.lens-card.mode-frost {
+  border-radius: 24px;
+  background: rgba(255,255,255,0.28);
+  box-shadow:
+    0 14px 26px -12px rgba(20,30,60,0.22),
+    inset 0 1.5px 1px rgba(255,255,255,0.9),
+    inset 0 0 0 1px rgba(255,255,255,0.75);
+  backdrop-filter: blur(14px) saturate(1.3);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+}
+.lens-bg { position: absolute; background-image: url('assets/glass_poster.jpg'); background-size: cover; background-position: center; background-repeat: no-repeat; pointer-events: none; will-change: left, top, transform; }
+.lens-stream-clone { position: absolute; pointer-events: none; overflow: visible; will-change: left, top, transform; }
+.lens-glare { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(118deg, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0.08) 26%, rgba(255,255,255,0) 48%, rgba(255,255,255,0.14) 100%); border-radius: inherit; z-index: 1; }
+.lens-content { position: absolute; left: 20px; right: 20px; bottom: 18px; z-index: 3; transition: opacity .2s; }
+.lc-pill { display: inline-block; font-size: 11px; color: #1d2638; background: rgba(255,255,255,0.62); padding: 3px 9px; border-radius: 99px; margin-bottom: 7px; backdrop-filter: blur(6px); }
+.lens-content b { display: block; font-size: 15px; font-weight: 600; color: #121824; letter-spacing: 0.2px; text-shadow: 0 1px 4px rgba(255,255,255,0.55); }
+.glass-modes { display: flex; gap: 7px; margin-top: 14px; flex-wrap: wrap; }
+.glass-modes button { border: 1px solid #dfe4ec; background: #fff; border-radius: 99px; font-size: 12px; padding: 7px 13px; color: #333b48; font-weight: 500; transition: all .16s; }
+.glass-modes button:hover { border-color: var(--blue); color: var(--blue-deep); }
+.glass-modes button.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.glass-modes .scene-btn { margin-left: auto; color: var(--blue-deep); border-color: #cbdaf0; background: #f6faff; }
 
 .reply-notif { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 18px; padding: 14px; margin-top: 18px; }
 .rn-top { display: flex; align-items: center; gap: 8px; font-size: 12px; margin-bottom: 10px; }

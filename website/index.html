@@ -95,10 +95,12 @@
       </div>
 
       <div class="bcard span5 glass-feature" id="glassCard">
-        <div class="glass-head"><h3>液态玻璃</h3><span>拖动玻璃片</span></div>
+        <div class="glass-head"><h3>液态玻璃</h3><span>按住玻璃片拖动</span></div>
         <div class="lens-stage" id="lensStage">
+          <div class="lens-stream" id="lensStream" style="display:none"></div>
           <div class="lens-card" id="lensCard">
             <div class="lens-bg" id="lensBg"></div>
+            <div class="lens-stream-clone" id="lensStreamClone" style="display:none"></div>
             <div class="lens-glare"></div>
             <div class="lens-content">
               <span class="lc-pill">今晚想听什么？</span>
@@ -106,10 +108,11 @@
             </div>
           </div>
         </div>
-        <div class="lens-bar">
-          <span>折射</span>
-          <input type="range" min="3" max="24" value="13" id="lensRange" oninput="setLensPower(this.value)">
-          <button class="lens-reset" onclick="resetLens()" title="换一块背景">换底图</button>
+        <div class="glass-modes">
+          <button class="on" data-mode="liquid" onclick="setGlassMode('liquid', this)">液态透镜</button>
+          <button data-mode="prism" onclick="setGlassMode('prism', this)">强折射色散</button>
+          <button data-mode="frost" onclick="setGlassMode('frost', this)">冰雾磨砂</button>
+          <button class="scene-btn" onclick="toggleLensScene()">换场景</button>
         </div>
       </div>
 
