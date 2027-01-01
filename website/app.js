@@ -30,13 +30,6 @@ function renderPhone() {
     `<div class="slide ${i === curSlide ? 'active' : ''}" data-i="${i}"><img class="shot" src="${s.src}" alt=""></div>`
   ).join('') + '<div class="story-tap-left"></div><div class="story-tap-right"></div>';
 
-  const head = document.querySelector('.story-head');
-  if (!document.getElementById('storyProgress')) {
-    const p = document.createElement('div');
-    p.className = 'story-progress'; p.id = 'storyProgress';
-    p.innerHTML = SLIDES.map(() => '<div class="story-seg"><i></i></div>').join('');
-    head.parentNode.insertBefore(p, head);
-  }
   body.querySelector('.story-tap-left').onclick = () => goSlide((curSlide - 1 + SLIDES.length) % SLIDES.length);
   body.querySelector('.story-tap-right').onclick = () => goSlide((curSlide + 1) % SLIDES.length);
   document.getElementById('storyDots').innerHTML = SLIDES.map((_, i) =>
@@ -56,11 +49,7 @@ function renderStoriesBar() {
 }
 
 function tick(now) {
-  const t = (now - startAt) % DUR;
-  document.querySelectorAll('#storyProgress .story-seg').forEach((seg, i) => {
-    const bar = seg.querySelector('i');
-    bar.style.width = i < curSlide ? '100%' : (i === curSlide ? (t / DUR * 100) + '%' : '0%');
-  });
+  if (now - startAt >= DUR) goSlide(curSlide + 1);
   requestAnimationFrame(tick);
 }
 
