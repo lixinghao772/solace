@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">solace</string>
+    <string name="reply_a11y_desc">小号私信自动回复辅助：仅在收到你勾选的小号 App 私信时，自动把 AI 生成好的回复填入会话输入框并点击发送。</string>
+</resources>
