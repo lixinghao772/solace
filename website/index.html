@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#ffffff">
+  <title>solace.</title>
+  <meta name="description" content="solace — 留在本机的 AI 陪伴。聊天、记忆、声音与液态玻璃。">
+  <link rel="icon" type="image/png" href="assets/icon-180.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body id="top">
+
+<nav class="nav">
+  <div class="wrap nav-inner">
+    <a href="#top" class="brand-mark">solace<span class="dot">.</span></a>
+    <div class="nav-links">
+      <a href="#features">功能</a>
+      <a href="#shots">界面</a>
+      <a href="#sources">来源</a>
+    </div>
+    <div class="nav-cta">
+      <a class="btn btn-ghost btn-sm" data-gh href="https://github.com/chenling-ucas" target="_blank" rel="noopener">GitHub</a>
+      <a href="downloads/solace-v0.4.0-debug.apk" download class="btn btn-primary btn-sm">下载 APK</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap hero-grid">
+    <div class="profile-card">
+      <div class="profile-top">
+        <div class="avatar-ring"><div class="avatar-ring-inner"><img src="assets/icon-180.png" alt="solace"></div></div>
+        <div>
+          <div class="handle">solace</div>
+          <div class="bio-line">AI 陪伴 · Android</div>
+          <div class="profile-actions">
+            <a href="#download" class="btn btn-blue btn-sm">获取 App</a>
+            <a class="btn btn-ghost btn-sm" data-gh href="https://github.com/chenling-ucas" target="_blank" rel="noopener">GitHub ↗</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="profile-bio">
+        <h1>把想说的话，<br>留给 <em>solace</em><span class="dot">.</span></h1>
+        <p>本机保存你们的聊天与记忆，用熟悉的声音说话。模型 Key 自备直连，不经过中间服务器。</p>
+        <div class="hero-download">
+          <a href="downloads/solace-v0.4.0-debug.apk" download class="btn btn-primary btn-lg">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+            下载 Android 版
+          </a>
+          <span class="dl-meta-inline">Android 8.0+</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="phone-stage">
+      <div class="phone-frame">
+        <div class="phone-screen">
+          <div class="story-head">
+            <img src="assets/icon-180.png" alt="">
+            <span class="u">solace</span>
+          </div>
+          <div class="story-body" id="storyBody"></div>
+        </div>
+      </div>
+      <div class="dot-nav" id="storyDots"></div>
+    </div>
+  </div>
+</header>
+
+<section class="stories-sec">
+  <div class="wrap">
+    <div class="stories-row" id="storiesRow"></div>
+  </div>
+</section>
+
+<section class="sec" id="features">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="sec-title">功能</h2>
+    </div>
+
+    <div class="bento">
+      <div class="bcard span7">
+        <h3>模型自己选，Key 自己管</h3>
+        <p>支持 9 家接口预设，点一下自动填好地址和模型。</p>
+        <div class="prov-grid">
+          <div class="prov hot"><b>智谱 GLM</b><span>glm-4.6v-flash</span></div>
+          <div class="prov"><b>DeepSeek</b><span>deepseek-flash</span></div>
+          <div class="prov"><b>Kimi</b><span>月之暗面</span></div>
+          <div class="prov"><b>腾讯混元</b><span>hy4-flash</span></div>
+          <div class="prov"><b>通义千问</b><span>qwen3.8-flash</span></div>
+          <div class="prov"><b>豆包</b><span>Doubao Seed</span></div>
+          <div class="prov"><b>硅基流动</b><span>SiliconFlow</span></div>
+          <div class="prov"><b>Gemini</b><span>Google Flash</span></div>
+          <div class="prov"><b>自定义</b><span>OpenAI 兼容</span></div>
+        </div>
+      </div>
+
+      <div class="bcard span5 glass-feature" id="glassCard">
+        <div class="glass-head"><h3>液态玻璃</h3><span>拖动玻璃片</span></div>
+        <div class="lens-stage" id="lensStage">
+          <div class="lens-card" id="lensCard">
+            <div class="lens-bg" id="lensBg"></div>
+            <div class="lens-glare"></div>
+            <div class="lens-content">
+              <span class="lc-pill">今晚想听什么？</span>
+              <b>我给你放了首轻一点的。</b>
+            </div>
+          </div>
+        </div>
+        <div class="lens-bar">
+          <span>折射</span>
+          <input type="range" min="3" max="24" value="13" id="lensRange" oninput="setLensPower(this.value)">
+          <button class="lens-reset" onclick="resetLens()" title="换一块背景">换底图</button>
+        </div>
+      </div>
+
+      <div class="bcard span4">
+        <h3>本机小号代回</h3>
+        <p>白名单好友来信时在本机后台代回，不亮屏、不拉起 App，有免打扰时段。</p>
+        <div class="reply-notif">
+          <div class="rn-top"><img src="assets/icon-180.png" alt=""><b>TA 来信</b></div>
+          <div class="rn-body">刚看到一家很可爱的店，周末要不要一起去？</div>
+          <div class="rn-actions"><span>发送</span><span>换一句</span><span>忽略</span></div>
+        </div>
+      </div>
+
+      <div class="bcard span4" id="voiceCard">
+        <h3>声音克隆，只录一次</h3>
+        <p>声线保存在手机本地，之后直接离线用这个音色说话，不用反复录音或上传样本。也支持连接电脑显卡推理。</p>
+        <div class="wave-card">
+          <div class="wave-row"><span class="wave-play">▶</span><div class="wave-bars"></div><span class="wave-sec">3″</span></div>
+        </div>
+      </div>
+
+      <div class="bcard span4">
+        <h3>记忆与每晚日记</h3>
+        <p>记得你们聊过的原话和重要的小事。记忆可以置顶、修改或删除，每晚自动写一篇只属于你们的日记。</p>
+        <div class="mem-list">
+          <div class="mem-item">奶茶只要三分糖去冰</div>
+          <div class="mem-item">怕抽血，体检约在下周三</div>
+          <div class="mem-item">说好周末去看那部电影</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec sec-soft" id="shots">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="sec-title">界面</h2>
+      <div class="filter-tabs">
+        <button class="active" onclick="filterGrid(this, '全部')">全部</button>
+        <button onclick="filterGrid(this, '聊天')">聊天</button>
+        <button onclick="filterGrid(this, '功能')">功能</button>
+      </div>
+    </div>
+    <div class="ig-grid" id="igGrid"></div>
+  </div>
+</section>
+
+<section class="sec" id="download">
+  <div class="wrap">
+    <div class="dl-card">
+      <img class="icon" src="assets/icon-512.png" alt="solace">
+      <h2>solace<span class="dot">.</span></h2>
+      <div class="dl-sub">v0.4.0 · Android 8.0+ · 83.7 MB</div>
+      <div class="dl-btns">
+        <a href="downloads/solace-v0.4.0-debug.apk" download class="btn btn-primary btn-lg">下载 APK</a>
+        <a class="btn btn-ghost btn-lg" data-gh href="https://github.com/chenling-ucas" target="_blank" rel="noopener">GitHub ↗</a>
+      </div>
+      <button class="hash-link" onclick="copyHash()">复制安装包 SHA-256 校验码</button>
+      <p class="dl-fine">内测包可直接覆盖旧版测试版并保留数据。使用他人聊天记录或声线前请先取得对方授权。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec sec-soft" id="sources">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="sec-title">开源与来源</h2>
+      <p class="sec-side">solace 建立在以下开源项目之上，感谢它们的作者。</p>
+    </div>
+
+    <div class="src-group">
+      <div class="src-label">源码</div>
+      <div class="src-grid src-grid-top">
+        <a class="src-item src-repo" data-gh href="https://github.com/chenling-ucas" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" class="gh-ic" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.09 3.29 9.4 7.86 10.93.58.11.79-.25.79-.56v-2.15c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.75 2.69 1.25 3.35.95.1-.74.4-1.25.72-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.24 2.76.12 3.05.74.81 1.18 1.83 1.18 3.09 0 4.41-2.69 5.38-5.26 5.66.41.36.78 1.06.78 2.14v3.17c0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+          <div><b>GitHub · @chenling-ucas</b><span>作者主页与源码仓库</span></div>
+          <span class="arr">↗</span>
+        </a>
+        <a class="src-item src-repo" data-gh-repo href="https://github.com/chenling-ucas?tab=repositories" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" class="gh-ic" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5v14z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>
+          <div><b>solace 源码</b><span>GitHub 仓库</span></div>
+          <span class="arr">↗</span>
+        </a>
+      </div>
+    </div>
+
+    <div class="src-group">
+      <div class="src-label">开源组件与模型</div>
+      <div class="src-grid" id="ossGrid"></div>
+    </div>
+
+    <div class="src-group">
+      <div class="src-label">模型接口平台</div>
+      <div class="plat-links">
+        <a href="https://open.bigmodel.cn/" target="_blank" rel="noopener">智谱开放平台 ↗</a>
+        <a href="https://platform.deepseek.com/" target="_blank" rel="noopener">DeepSeek ↗</a>
+        <a href="https://platform.moonshot.cn/" target="_blank" rel="noopener">Kimi 开放平台 ↗</a>
+        <a href="https://cloud.tencent.com/product/hunyuan" target="_blank" rel="noopener">腾讯混元 ↗</a>
+        <a href="https://bailian.console.aliyun.com/" target="_blank" rel="noopener">阿里云百炼 ↗</a>
+        <a href="https://www.volcengine.com/product/doubao" target="_blank" rel="noopener">火山方舟 · 豆包 ↗</a>
+        <a href="https://cloud.siliconflow.cn/" target="_blank" rel="noopener">硅基流动 ↗</a>
+        <a href="https://ai.google.dev/" target="_blank" rel="noopener">Google AI Studio ↗</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot-inner">
+    <span class="brand-mark">solace<span class="dot">.</span></span>
+    <span class="foot-copy">本机优先 · 声音与聊天记录属于你自己</span>
+  </div>
+</footer>
+
+<div class="modal-mask" id="modalMask" onclick="closePost(event)">
+  <div class="post-modal">
+    <div class="img-side" id="modalImgWrap"></div>
+    <div class="post-info">
+      <div class="post-info-head">
+        <img src="assets/icon-180.png" alt="solace">
+        <b>solace</b>
+        <button class="modal-x" onclick="closePost(event)" aria-label="关闭">×</button>
+      </div>
+      <div class="post-info-body" id="modalDesc"></div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
