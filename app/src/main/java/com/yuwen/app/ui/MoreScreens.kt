@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,7 +19,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import com.yuwen.app.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -47,7 +52,7 @@ private fun AppearanceSegmented() {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(p.canvas)
+            .background(p.hairline.copy(alpha = 0.45f))
             .padding(3.dp)
             .height(38.dp)
     ) {
@@ -62,8 +67,9 @@ private fun AppearanceSegmented() {
                 .offset(x = animOffset)
                 .width(segW)
                 .fillMaxHeight()
+                .shadow(2.dp, RoundedCornerShape(9.dp), ambientColor = androidx.compose.ui.graphics.Color(0x14000000), spotColor = androidx.compose.ui.graphics.Color(0x1F000000))
                 .clip(RoundedCornerShape(9.dp))
-                .background(p.glassTint)
+                .background(p.surface)
         )
         Row(modifier = Modifier.fillMaxSize()) {
             labels.forEachIndexed { i, label ->
@@ -153,6 +159,7 @@ fun MeTabContent() {
     var backupBusy by remember { mutableStateOf(false) }
     var backupMsg by remember { mutableStateOf("") }
     var confirmRestoreUri by remember { mutableStateOf<Uri?>(null) }
+    var showReward by remember { mutableStateOf(false) }
     val restorePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) confirmRestoreUri = uri
     }
@@ -178,6 +185,33 @@ fun MeTabContent() {
         )
     }
 
+    if (showReward) {
+        AlertDialog(
+            onDismissRequest = { showReward = false },
+            title = { Text("赞赏支持", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                    Image(
+                        painter = painterResource(id = R.drawable.reward_qr),
+                        contentDescription = "微信赞赏码",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(14.dp))
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text("微信扫码，赞赏随意，感谢支持", color = p.sub, fontSize = 12.sp, textAlign = TextAlign.Center)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    saveRewardQrToAlbum(ctx)
+                }) { Text("保存到相册") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReward = false }) { Text("关闭") }
+            }
+        )
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 155.dp),
@@ -194,6 +228,19 @@ fun MeTabContent() {
             SectionHeader("", "外观", "")
             GlassSurface {
                 AppearanceSegmented()
+            }
+        }
+
+        item {
+            GlassSurface(onClick = { showReward = true }, contentPadding = PaddingValues(16.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("赞赏支持", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(3.dp))
+                        Text("觉得 solace 好用，可以请作者喝杯咖啡", color = p.sub, fontSize = 12.sp)
+                    }
+                    Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = null, tint = p.faint)
+                }
             }
         }
 
@@ -438,5 +485,35 @@ fun PcGuideScreen(onBack: () -> Unit) {
         }
         InfoBanner("小号自动回复已经可以直接在手机上本机运行，不需要电脑开机。回到「我的 → 小号自动回复」开启即可。", warning = false)
         SolidButton("打开小号自动回复", onClick = { Nav.go("autoreply") }, accent = false, small = true)
+    }
+}
+
+
+private fun saveRewardQrToAlbum(ctx: android.content.Context) {
+    try {
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "solace_reward_qr.png")
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Solace")
+                put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+        val uri = ctx.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+        if (uri != null) {
+            ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                ctx.resources.openRawResource(R.drawable.reward_qr).use { input -> input.copyTo(out) }
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                values.clear()
+                values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+                ctx.contentResolver.update(uri, values, null, null)
+            }
+            SettingsRepo.toastMessage.value = "赞赏码已保存到相册（Pictures/Solace）"
+        } else {
+            SettingsRepo.toastMessage.value = "保存失败，请截图保存"
+        }
+    } catch (_: Exception) {
+        SettingsRepo.toastMessage.value = "保存失败，请截图保存"
     }
 }

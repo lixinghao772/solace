@@ -68,27 +68,7 @@ val PALETTES = listOf(
 val LocalPalette = staticCompositionLocalOf { PALETTES[0] }
 
 @Composable
-fun animatedPalette(target: YuwenPalette): YuwenPalette {
-    val spec = tween<androidx.compose.ui.graphics.Color>(520, easing = FastOutSlowInEasing)
-    return YuwenPalette(
-        name = target.name,
-        canvas = animateColorAsState(target.canvas, spec, label = "p_canvas").value,
-        surface = animateColorAsState(target.surface, spec, label = "p_surface").value,
-        glassTint = animateColorAsState(target.glassTint, spec, label = "p_gt").value,
-        ink = animateColorAsState(target.ink, spec, label = "p_ink").value,
-        sub = animateColorAsState(target.sub, spec, label = "p_sub").value,
-        faint = animateColorAsState(target.faint, spec, label = "p_faint").value,
-        accent = animateColorAsState(target.accent, spec, label = "p_accent").value,
-        accentSoft = animateColorAsState(target.accentSoft, spec, label = "p_as").value,
-        hairline = animateColorAsState(target.hairline, spec, label = "p_hl").value,
-        userBubble = animateColorAsState(target.userBubble, spec, label = "p_ub").value,
-        userInk = animateColorAsState(target.userInk, spec, label = "p_ui").value,
-        taBubble = animateColorAsState(target.taBubble, spec, label = "p_tb").value,
-        warningBg = animateColorAsState(target.warningBg, spec, label = "p_wb").value,
-        warningInk = animateColorAsState(target.warningInk, spec, label = "p_wi").value,
-        isDark = target.isDark
-    )
-}
+fun animatedPalette(target: YuwenPalette): YuwenPalette = target
 
 object YuwenType {
     val Serif = FontFamily.SansSerif

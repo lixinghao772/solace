@@ -96,10 +96,10 @@ fun Modifier.yuwenGlass(
     val baseTint = tint ?: p.glassTint
 
     if (refractBackdrop && backdrop != null && strength >= 0.03f) {
-        val blurPx = (s.glassBlur * 0.5f * strength).coerceIn(0f, 8f).dp
-        val refH = (s.glassRefraction * 0.28f * strength).coerceIn(4f, 18f).dp
-        val refA = (s.glassRefraction * 0.38f * strength).coerceIn(6f, 28f).dp
-        val barAlpha = tintAlphaOverride ?: if (p.isDark) 0.28f else 0.14f
+        val blurPx = maxOf(s.glassBlur * strength, 16f * strength).coerceIn(6f, 28f).dp
+        val refH = (s.glassRefraction * 0.18f * strength).coerceIn(4f, 12f).dp
+        val refA = (s.glassRefraction * 0.24f * strength).coerceIn(4f, 16f).dp
+        val barAlpha = tintAlphaOverride ?: if (p.isDark) 0.52f else 0.42f
         return this.drawBackdrop(
             backdrop = backdrop,
             shape = { shape },
@@ -107,32 +107,25 @@ fun Modifier.yuwenGlass(
                 if (blurPx > 0.5.dp) blur(blurPx.toPx())
                 lens(refractionHeight = refH.toPx(), refractionAmount = refA.toPx(), depthEffect = s.glassDepth, chromaticAberration = s.glassChromatic)
             },
-            highlight = { Highlight.Default.copy(alpha = (0.88f * highlightBoost).coerceIn(0f, 1f)) },
-            innerShadow = { InnerShadow(2.dp, DpOffset(0.dp, (-1).dp), Color.White, if (p.isDark) 0.12f else 0.22f) },
-            shadow = { Shadow(radius = shadowRadius.coerceAtMost(14.dp), offset = DpOffset(0.dp, 1.5.dp), color = Color.Black.copy(alpha = if (p.isDark) 0.30f else 0.06f)) },
-            onDrawSurface = { drawRect(baseTint.copy(alpha = barAlpha.coerceIn(0f, 0.92f))) }
+            highlight = { Highlight.Default.copy(alpha = (0.15f * highlightBoost).coerceIn(0f, 0.25f)) },
+            shadow = { Shadow(radius = shadowRadius.coerceAtMost(12.dp), offset = DpOffset(0.dp, 1.5.dp), color = Color.Black.copy(alpha = if (p.isDark) 0.24f else 0.05f)) },
+            onDrawSurface = { drawRect(baseTint.copy(alpha = barAlpha.coerceIn(0f, 0.88f))) }
         )
     }
 
-    val topAlpha = when {
-        tintAlphaOverride != null && tintAlphaOverride >= 0.6f -> tintAlphaOverride
-        isBubble && tint != null -> lerp(0.54f, 0.78f, (1f - strength * 0.3f).coerceIn(0f, 1f))
-        tintAlphaOverride != null -> (tintAlphaOverride + 0.28f).coerceIn(0.18f, 0.96f)
-        else -> lerp(0.46f, 0.28f, strength).let { if (p.isDark) it + 0.08f else it }
+    val fillAlpha = when {
+        tintAlphaOverride != null -> tintAlphaOverride.coerceIn(0f, 1f)
+        isBubble -> if (p.isDark) 0.62f else 0.78f
+        else -> if (p.isDark) 0.56f else 0.72f
     }
-    val solidOverride = tintAlphaOverride != null && tintAlphaOverride >= 0.6f
-    val midAlpha: Float = if (solidOverride) tintAlphaOverride!! else (topAlpha * 0.58f).coerceIn(0.10f, 0.9f)
-    val botAlpha: Float = if (solidOverride) tintAlphaOverride!! else (topAlpha * 0.85f + s.glassTintAlpha * 0.5f).coerceIn(0.16f, 0.95f)
-    val fillBrush = Brush.verticalGradient(listOf(baseTint.copy(alpha = topAlpha), baseTint.copy(alpha = midAlpha), baseTint.copy(alpha = botAlpha)))
-    val rimBrush = if (p.isDark) Brush.linearGradient(
-        listOf(Color.White.copy(alpha = 0.40f), Color(0xFF9CC0FF).copy(alpha = 0.22f), Color.White.copy(alpha = 0.28f))
-    ) else Brush.linearGradient(
-        listOf(Color.White.copy(alpha = 0.98f), Color(0xFF8EB6EC).copy(alpha = 0.76f), Color.White.copy(alpha = 0.95f), Color(0xFFE8C7D9).copy(alpha = 0.45f))
-    )
     var m = this
-    val sh = shadowRadius.coerceIn(0.dp, 7.dp)
-    if (sh > 0.dp) m = m.shadow(sh, shape, clip = false, ambientColor = Color(0x1A0B1B34), spotColor = Color(0x240B1B34))
-    return m.background(fillBrush, shape).border(if (isBubble) 0.7.dp else 0.9.dp, rimBrush, shape)
+    val sh = shadowRadius.coerceIn(0.dp, 10.dp)
+    if (sh > 0.dp) {
+        m = m.shadow(sh, shape, clip = false, ambientColor = Color(0x0E000000), spotColor = Color(0x17000000))
+    }
+    return m
+        .background(baseTint.copy(alpha = fillAlpha), shape)
+        .border(0.5.dp, if (p.isDark) Color(0x22FFFFFF) else Color(0x12000000), shape)
 }
 
 @Composable
