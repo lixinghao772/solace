@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>solace. Studio · 电脑音色工作台</title>
+<style>
+  :root{
+    --bg:#F4F6F9; --card:#FFFFFF; --ink:#141821; --sub:#6E7687; --line:#E6EAF0;
+    --blue:#6E93C8; --blue-deep:#4F76B0; --blue-soft:#EEF4FC; --danger:#D64545;
+    --ok:#2E9E6B; --dark:#161920;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);font-size:13px;-webkit-font-smoothing:antialiased}
+  button{font-family:inherit;cursor:pointer;border:none;background:none}
+  input,textarea,select{font-family:inherit;font-size:13px;color:var(--ink);background:#F7F9FC;border:1px solid var(--line);border-radius:10px;padding:9px 11px;outline:none;width:100%}
+  input:focus,textarea:focus{border-color:var(--blue);background:#fff}
+  textarea{resize:vertical;line-height:1.6}
+  label{font-size:12px;color:var(--sub);display:block;margin-bottom:5px}
+  .app{display:flex;height:100vh;overflow:hidden}
+  .side{width:224px;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;padding:22px 14px;flex-shrink:0}
+  .brand{font-size:30px;font-weight:650;letter-spacing:-1.2px;padding:0 10px;margin-bottom:4px}
+  .brand span{color:var(--blue)}
+  .brand-sub{font-size:11.5px;color:var(--sub);padding:0 10px;margin-bottom:26px;letter-spacing:.3px}
+  .nav-btn{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:11px;color:#4A5160;font-size:13.5px;font-weight:500;margin-bottom:4px;text-align:left;transition:background .12s}
+  .nav-btn:hover{background:#F4F6FA}
+  .nav-btn.active{background:var(--blue-soft);color:var(--blue-deep);font-weight:600}
+  .nav-ico{width:18px;height:18px;display:inline-flex;align-items:center;justify-content:center;font-size:14px}
+  .side-foot{margin-top:auto;background:#F7F9FC;border:1px solid var(--line);border-radius:13px;padding:12px;font-size:11.5px;color:var(--sub);line-height:1.55}
+  .side-foot .url{font-family:Consolas,monospace;color:var(--ink);font-size:12px;word-break:break-all;margin:4px 0 8px;font-weight:600}
+  .main{flex:1;overflow-y:auto;padding:26px 30px 60px}
+  .page{display:none;max-width:1220px;margin:0 auto}
+  .page.active{display:block}
+  .page-title{font-size:24px;font-weight:650;margin:0 0 6px;letter-spacing:-.4px}
+  .page-desc{color:var(--sub);font-size:13px;margin-bottom:20px;line-height:1.6}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;margin-bottom:16px}
+  .card-h{font-size:15px;font-weight:650;margin:0 0 4px;display:flex;align-items:center;justify-content:space-between}
+  .card-sub{font-size:12px;color:var(--sub);margin-bottom:14px;line-height:1.55}
+  .engines{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:16px}
+  .eng-item{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 13px;text-align:left;transition:border-color .12s}
+  .eng-item.sel{border-color:var(--blue);background:#FBFDFF;box-shadow:inset 0 0 0 1px var(--blue)}
+  .eng-name{font-weight:600;font-size:13px;display:flex;align-items:center;gap:6px}
+  .eng-st{font-size:11px;color:var(--sub);margin-top:5px;display:flex;align-items:center;gap:5px}
+  .dot{width:6px;height:6px;border-radius:50%;display:inline-block;background:#C6CBD4;flex-shrink:0}
+  .dot.on{background:var(--ok)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 15px;border-radius:10px;font-size:12.5px;font-weight:600;background:#F1F4F8;color:var(--ink);transition:opacity .12s;white-space:nowrap}
+  .btn:hover{background:#E8ECF3}
+  .btn.primary{background:var(--blue);color:#fff}
+  .btn.primary:hover{background:var(--blue-deep)}
+  .btn.dark{background:var(--dark);color:#fff}
+  .btn.dark:hover{background:#2B303C}
+  .btn.sm{padding:6px 10px;font-size:11.5px;border-radius:8px}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .btn.danger-text{color:var(--danger);background:#FDF2F2}
+  .row{display:flex;align-items:center;gap:10px}
+  .grid-2{display:grid;grid-template-columns:390px 1fr;gap:16px;align-items:start}
+  .drop{border:1.5px dashed #CBD5E4;border-radius:14px;padding:18px;text-align:center;color:var(--sub);background:#FAFBFD;cursor:pointer;transition:all .15s;margin-bottom:12px}
+  .drop:hover,.drop.drag{border-color:var(--blue);background:var(--blue-soft);color:var(--blue-deep)}
+  .ref-item{border:1px solid var(--line);border-radius:13px;padding:11px 12px;margin-bottom:9px;cursor:pointer;background:#fff}
+  .ref-item.sel{border-color:var(--blue);background:#F7FAFF}
+  .ref-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .ref-name{font-weight:600;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ref-meta{font-size:11px;color:var(--sub)}
+  .ref-item canvas{width:100%;height:26px;display:block;margin:7px 0 5px}
+  .ref-input{font-size:11.5px;padding:6px 9px;border-radius:7px;margin-top:4px}
+  .seg{display:inline-flex;background:#F1F4F8;border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap}
+  .seg button{padding:6px 11px;border-radius:8px;font-size:12px;color:var(--sub);font-weight:500}
+  .seg button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(20,24,33,.08)}
+  .slider-row{display:grid;grid-template-columns:1fr 62px;align-items:center;gap:10px;margin-bottom:10px}
+  input[type=range]{padding:0;height:22px;background:transparent;border:none;accent-color:var(--ink)}
+  .val{text-align:right;font-family:Consolas,monospace;font-size:12px;color:var(--sub)}
+  .preset-bar{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:14px}
+  .chip{padding:6px 11px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:11.5px;color:#444C5C}
+  .chip:hover{border-color:var(--blue);color:var(--blue-deep)}
+  .takes{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+  .take{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column}
+  .take.starred{border-color:#E5C97B}
+  .take-title{font-weight:600;font-size:13.5px;line-height:1.4;flex:1;cursor:pointer}
+  .tags{display:flex;gap:6px;flex-wrap:wrap;margin:7px 0 10px}
+  .tag{font-size:10.5px;color:var(--sub);background:#F3F5F8;border-radius:6px;padding:2px 7px}
+  .wave-wrap{position:relative;height:52px;background:#F8FAFD;border-radius:10px;padding:6px 4px;cursor:pointer}
+  .wave-wrap canvas{width:100%;height:40px;display:block}
+  .play-row{display:flex;align-items:center;gap:10px;margin:9px 0}
+  .play-btn{width:34px;height:34px;border-radius:50%;background:var(--ink);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px;flex-shrink:0}
+  .play-btn.playing{background:var(--blue)}
+  .progress-line{flex:1;height:4px;background:#E9EDF3;border-radius:4px;overflow:hidden;cursor:pointer}
+  .progress-in{height:100%;background:var(--blue);width:0}
+  .time-txt{font-family:Consolas,monospace;font-size:11px;color:var(--sub);min-width:68px;text-align:right}
+  .retune-box{background:#F8FAFD;border-radius:11px;padding:10px 12px;margin-bottom:10px}
+  .retune-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+  .retune-grid label{margin-bottom:2px;font-size:11px}
+  .banner{padding:10px 13px;border-radius:11px;font-size:12.5px;line-height:1.55;margin-bottom:12px;background:#F2F6FC;color:#3E5A87;border:1px solid #DCE8F8}
+  .banner.err{background:#FDF2F2;color:#B53636;border-color:#F6D5D5}
+  .banner.ok{background:#EFFAF4;color:#237A52;border-color:#D2F0E0}
+  .mono{font-family:Consolas,monospace}
+  .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#161920;color:#fff;padding:11px 20px;border-radius:12px;font-size:13px;z-index:999;box-shadow:0 6px 24px rgba(0,0,0,.18);opacity:0;pointer-events:none;transition:opacity .2s}
+  .toast.show{opacity:1}
+  .hint{font-size:11.5px;color:var(--sub);line-height:1.6;margin-top:6px}
+  .setting-row{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end;margin-bottom:10px}
+  .pill-status{font-size:11.5px;color:var(--sub)}
+  .pushed-item{display:flex;align-items:center;justify-content:space-between;padding:11px 0;border-bottom:1px solid #F0F3F7;gap:12px}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand">solace<span>.</span></div>
+    <div class="brand-sub">STUDIO · 电脑音色工作台</div>
+    <button class="nav-btn active" data-page="synth" onclick="goPage('synth')"><span class="nav-ico">♫</span>语音克隆合成</button>
+    <button class="nav-btn" data-page="sing" onclick="goPage('sing')"><span class="nav-ico">♬</span>让 TA 唱歌</button>
+    <button class="nav-btn" data-page="push" onclick="goPage('push')"><span class="nav-ico">⇄</span>传回手机</button>
+    <button class="nav-btn" data-page="settings" onclick="goPage('settings')"><span class="nav-ico">⚙</span>引擎与设置</button>
+    <div class="side-foot">
+      <div>手机 App 电脑地址</div>
+      <div class="url" id="sidePhoneUrl">加载中…</div>
+      <button class="btn sm" style="width:100%" onclick="copyText(document.getElementById('sidePhoneUrl').textContent)">复制地址</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <!-- 语音克隆合成 -->
+    <section class="page active" id="page-synth">
+      <h1 class="page-title">语音克隆合成</h1>
+      <div class="page-desc">在电脑上跑全精度大模型（比手机里的 INT8 蒸馏模型细节与情绪自然得多），调好一键传回手机。</div>
+
+      <div class="engines" id="engineCards"></div>
+      <div class="row" style="margin-bottom:16px;justify-content:space-between">
+        <div class="pill-status" id="engineHint"></div>
+        <div class="row">
+          <button class="btn sm" id="btnLaunchGpt" style="display:none" onclick="launchGptSovits()">▶ 一键启动 GPT-SoVITS</button>
+          <button class="btn sm" onclick="refreshEngines()">刷新引擎状态</button>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-h">参考声线库 <span class="ref-meta" id="refCount"></span></div>
+          <div class="card-sub">录一段或拖入录音 / MP3 / 手机录屏 MP4，自动提取干净人声。参考 5～20 秒效果最好。</div>
+          <div class="drop" id="refDrop">点击选择文件，或把音频 / 录屏拖到这里</div>
+          <input type="file" id="refFileInput" accept="audio/*,video/*,.wav,.mp3,.m4a,.mp4,.flac" style="display:none">
+          <div id="refList" style="max-height:460px;overflow-y:auto;padding-right:3px"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">合成台词与调音台</div>
+          <div class="card-sub">选中的参考原话会自动传给模型。改调音参数后，可在下方对已有版本「按新参数再出一版」做 A/B 对比。</div>
+          <div style="margin-bottom:12px">
+            <label>想让 TA 说什么（支持一次粘贴多行）</label>
+            <textarea id="synthText" rows="3" placeholder="例：今天辛苦啦，早点休息，别老熬夜。"></textarea>
+            <div class="row" style="justify-content:space-between;margin-top:8px">
+              <label style="margin:0;display:flex;align-items:center;gap:6px;color:var(--ink)"><input type="checkbox" id="splitLines" checked style="width:auto">多行时每行单独生成一条（方便挑语气）</label>
+              <div class="row">
+                <label style="margin:0">引擎语速</label>
+                <input type="range" id="pSpeed" min="0.6" max="1.5" step="0.02" value="1" style="width:110px" oninput="syncVal('pSpeed','pSpeedV','x')">
+                <span class="val" id="pSpeedV" style="width:36px">1x</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="preset-bar">
+            <button class="chip" onclick="applyPreset('raw')">原声原味</button>
+            <button class="chip" onclick="applyPreset('clear')">清透人声</button>
+            <button class="chip" onclick="applyPreset('warm')">厚暖贴耳</button>
+            <button class="chip" onclick="applyPreset('room')">房间空间感</button>
+            <button class="chip" onclick="applyPreset('bright')">明亮少女/少年感</button>
+          </div>
+
+          <div style="background:#F8FAFD;border-radius:12px;padding:12px 14px;margin-bottom:12px">
+            <div class="row" style="justify-content:space-between;margin-bottom:8px">
+              <span style="font-weight:600;font-size:12.5px">后期润色调音台（基于原始干声处理）</span>
+              <label style="margin:0;display:flex;align-items:center;gap:5px"><input type="checkbox" id="pLoudnorm" checked style="width:auto">响度统一</label>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 22px">
+              <div><div class="slider-row"><label style="margin:0">音调高低（变调不变语速）</label><span class="val" id="pPitchV">0.0</span></div><input type="range" id="pPitch" min="-12" max="12" step="0.5" value="0" oninput="document.getElementById('pPitchV').textContent=(+this.value).toFixed(1)"></div>
+              <div><div class="slider-row"><label style="margin:0">空间混响</label><span class="val" id="pReverbV">0%</span></div><input type="range" id="pReverb" min="0" max="1" step="0.05" value="0" oninput="document.getElementById('pReverbV').textContent=Math.round(this.value*100)+'%'"></div>
+              <div><div class="slider-row"><label style="margin:0">明亮度（高频齿音别太狠）</label><span class="val" id="pPresV">0 dB</span></div><input type="range" id="pPres" min="-6" max="6" step="0.5" value="0" oninput="document.getElementById('pPresV').textContent=(+this.value)+' dB'"></div>
+              <div><div class="slider-row"><label style="margin:0">厚度（低音温暖度）</label><span class="val" id="pBassV">0 dB</span></div><input type="range" id="pBass" min="-6" max="6" step="0.5" value="0" oninput="document.getElementById('pBassV').textContent=(+this.value)+' dB'"></div>
+            </div>
+            <label style="margin:4px 0 0;display:flex;align-items:center;gap:6px"><input type="checkbox" id="pDenoise" style="width:auto">轻度 FFT 降噪（录音底噪大时开；开太狠可能发闷）</label>
+          </div>
+
+          <details style="margin-bottom:12px">
+            <summary style="cursor:pointer;color:var(--sub);font-size:12px">高级采样参数（温度 / top_p / top_k）</summary>
+            <div class="row" style="margin-top:10px;gap:10px">
+              <div style="flex:1"><label>温度 temperature（越高越发散）</label><input type="number" id="pTemp" step="0.05" min="0.1" max="1.5" value="1.0"></div>
+              <div style="flex:1"><label>top_p</label><input type="number" id="pTopP" step="0.05" min="0.05" max="1" value="1.0"></div>
+              <div style="flex:1"><label>top_k</label><input type="number" id="pTopK" step="1" min="1" max="100" value="5"></div>
+            </div>
+          </details>
+
+          <div id="synthBanner" style="display:none"></div>
+          <div class="row">
+            <button class="btn primary" id="btnSynth" style="flex:1;padding:12px;font-size:14px" onclick="runSynth()">开始克隆合成</button>
+            <button class="btn" onclick="saveDefaults()">存为默认参数</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:4px">
+        <div class="card-h">
+          <div>合成版本对比 <span class="ref-meta" id="takeCount"></span></div>
+          <div class="seg">
+            <button id="fltAll" class="on" onclick="setTakeFilter('all')">全部</button>
+            <button id="fltStar" onclick="setTakeFilter('star')">只看星标</button>
+          </div>
+        </div>
+        <div class="takes" id="takesGrid"></div>
+      </div>
+    </section>
+
+    <!-- 唱歌 -->
+    <section class="page" id="page-sing">
+      <h1 class="page-title">让 TA 唱歌 · AI 翻唱</h1>
+      <div class="page-desc">把原曲的人声替换成 TA 的音色，保留旋律与唱功（接电脑本地 RVC / so-vits）。合成结果同样可试听对比并一键传回手机。</div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-h">1. 选择歌曲 / 人声片段</div>
+          <div class="card-sub">支持 MP3 / WAV / M4A / 视频提取。强烈建议先用「UVR5 人声伴奏分离」（GPT-SoVITS 整合包自带）把伴奏去掉，只留下干声再翻唱，干净度翻倍。</div>
+          <div class="drop" id="singDrop">点击选择歌曲，或拖入文件到这里</div>
+          <input type="file" id="singFileInput" accept="audio/*,video/*" style="display:none">
+          <div id="singFileBox"></div>
+        </div>
+        <div class="card">
+          <div class="card-h">2. 翻唱调性</div>
+          <div class="card-sub">男原唱给女声 TA 唱试 +4～+12；女原唱给男声 TA 唱试 -4～-12。先用 +0 听一遍原调。</div>
+          <div class="slider-row"><label>升降调（半音）</label><span class="val" id="singPitchV">+0</span></div>
+          <input type="range" id="singPitch" min="-12" max="12" step="1" value="0" oninput="document.getElementById('singPitchV').textContent=(+this.value>=0?'+':'')+this.value">
+          <div id="singBanner" style="display:none;margin-top:12px"></div>
+          <button class="btn primary" id="btnSing" style="width:100%;padding:12px;font-size:14px;margin-top:12px" onclick="runSing()">开始 AI 翻唱</button>
+          <div class="hint">还没配翻唱后端？去「引擎与设置 → 翻唱唱歌（RVC）」填上命令行模板或接口地址即可。翻唱耗时取决于显卡，一般 10～60 秒。</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-h">最近翻唱版本</div>
+        <div class="takes" id="singTakesGrid"></div>
+      </div>
+    </section>
+
+    <!-- 传回手机 -->
+    <section class="page" id="page-push">
+      <h1 class="page-title">传回手机 App</h1>
+      <div class="page-desc">桌面调好的语音一键推送到手机；同时本软件直接充当手机 App 的「电脑 GPU 声线」后端。</div>
+      <div class="card">
+        <div class="card-h">手机 App 连接地址</div>
+        <div class="card-sub">手机与这台电脑必须连同一个 Wi-Fi；首次弹出 Windows 防火墙提示请勾选「专用网络」允许访问。手机里开着 VPN 也不用担心，App 已自动直连局域网。</div>
+        <div class="row" style="margin-bottom:14px">
+          <div class="mono" id="pushBigUrl" style="font-size:22px;font-weight:700;background:#F7F9FC;border:1px solid var(--line);border-radius:12px;padding:14px 20px;flex:1">加载中…</div>
+          <button class="btn dark" onclick="copyText(document.getElementById('pushBigUrl').textContent)">复制地址</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+          <div style="background:#F8FAFD;border-radius:13px;padding:15px">
+            <div style="font-weight:650;margin-bottom:6px">方式 A · 推送语音文件到手机</div>
+            <div style="color:var(--sub);line-height:1.7;font-size:12px">在「语音合成」或「唱歌」卡片上点「传回手机」。手机 App 进入 <b>我的 → 声音克隆与音色工坊 → 电脑推送收件箱</b> 拉取后，可直接<b>播放</b>、<b>塞进某个角色的聊天框当 TA 发来的语音条</b>，或把参考样本<b>保存给角色</b>。</div>
+          </div>
+          <div style="background:#F8FAFD;border-radius:13px;padding:15px">
+            <div style="font-weight:650;margin-bottom:6px">方式 B · 手机聊天实时用电脑模型发声</div>
+            <div style="color:var(--sub);line-height:1.7;font-size:12px">手机音色工坊切到 <b>电脑 GPU 声线</b>，电脑地址填上面的地址并开启「允许 TA 发语音条」。之后手机聊天里生成的每条语音，都会实时走<b>电脑当前选的引擎、模型权重和调音参数</b>。</div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-h">已推送到手机的队列 <button class="btn sm" onclick="loadState(true)">刷新</button></div>
+        <div id="pushedList"></div>
+      </div>
+    </section>
+
+    <!-- 设置 -->
+    <section class="page" id="page-settings">
+      <h1 class="page-title">引擎与设置</h1>
+      <div class="page-desc">改完任意配置点「保存全部配置」立即生效。GPT-SoVITS 权重可在这里直接扫描并切换，不用去它的网页里翻。</div>
+      <div id="cfgSaved"></div>
+
+      <div class="card">
+        <div class="card-h">GPT-SoVITS（首推 · 你的 2070S 8G 显存可流畅跑 v2/v4/v5）</div>
+        <div class="card-sub">克隆说话相似度与情绪自然度都远超手机端模型。建议使用 GPT-SoVITS 官方 Windows 整合包（自带 Python 环境，无需自己装 PyTorch）。</div>
+        <div style="display:grid;grid-template-columns:1fr 2fr;gap:12px;margin-bottom:10px">
+          <div><label>api_v2 服务地址</label><input id="cfgGptUrl" placeholder="http://127.0.0.1:9880"></div>
+          <div><label>整合包根目录（含 api_v2.py 与 runtime 文件夹）</label>
+            <div class="row"><input id="cfgGptDir" placeholder="例如 D:\GPT-SoVITS-v4"><button class="btn" style="flex-shrink:0" onclick="browseFolder('cfgGptDir')">浏览…</button></div>
+          </div>
+        </div>
+        <div style="margin-bottom:12px"><label>Python 路径（可留空自动识别 整合包/runtime/python.exe）</label><input id="cfgGptPy" placeholder="留空自动识别"></div>
+        <div class="row" style="margin-bottom:16px;flex-wrap:wrap">
+          <button class="btn primary" onclick="launchGptSovits(true)">▶ 一键启动 GPT-SoVITS 后端</button>
+          <span class="pill-status">启动后需等 20～60 秒加载模型到显卡，期间可点上方「刷新引擎状态」</span>
+        </div>
+        <div style="background:#F8FAFD;border-radius:12px;padding:14px">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px">
+            <b>模型权重快速切换</b>
+            <button class="btn sm" onclick="loadWeights()">扫描本地权重文件</button>
+          </div>
+          <div class="row" style="margin-bottom:8px">
+            <select id="gptWeightsSel" style="flex:1"><option value="">GPT 权重 (.ckpt) — 点右侧扫描</option></select>
+            <button class="btn sm dark" style="flex-shrink:0" onclick="setWeight('gpt')">切换 GPT 权重</button>
+          </div>
+          <div class="row">
+            <select id="sovitsWeightsSel" style="flex:1"><option value="">SoVITS 权重 (.pth) — 点右侧扫描</option></select>
+            <button class="btn sm dark" style="flex-shrink:0" onclick="setWeight('sovits')">切换 SoVITS 权重</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h">其他高质量克隆引擎（按需启用）</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+          <div><label>Fish Speech（Fish Audio 开源版，服务地址）</label><input id="cfgFishUrl" placeholder="http://127.0.0.1:8080"><div class="hint">对应 fish-speech 自带 api_server，接口 /v1/tts</div></div>
+          <div><label>CosyVoice2 FastAPI 服务地址</label><input id="cfgCosyUrl" placeholder="http://127.0.0.1:50000"><div class="hint">对应 runtime/python/fastapi/server.py 的 /inference_zero_shot</div></div>
+          <div><label>OpenAI 兼容 TTS 地址</label><input id="cfgOaiUrl" placeholder="http://127.0.0.1:8000/v1"></div>
+          <div class="row">
+            <div style="flex:1"><label>模型名</label><input id="cfgOaiModel"></div>
+            <div style="flex:1"><label>Voice 名</label><input id="cfgOaiVoice"></div>
+            <div style="flex:1"><label>API Key（本地可空）</label><input id="cfgOaiKey"></div>
+          </div>
+        </div>
+        <div style="margin-top:14px">
+          <label>自定义命令行克隆模板（任何其他本地模型都能接进来）</label>
+          <input id="cfgCustomCmd" placeholder='例如：python my_tts.py --text-file "{text_file}" --ref "{ref}" --ref-text "{ref_text}" --out "{output}" --speed {speed}'>
+          <div class="hint">可用占位符：{text_file}（UTF-8 文本路径）、{text}、{ref}（参考音路径）、{ref_text}、{output}（生成的 wav 路径）、{speed}。软件会读取 {output} 文件播放。</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h">让 TA 唱歌 · 翻唱（RVC / so-vits）</div>
+        <div class="card-sub">两种接法二选一。如果你用的 RVC 整合包只有网页 Gradio，建议用它的命令行推理脚本，或用一个本地 HTTP 包装。</div>
+        <div style="margin-bottom:10px">
+          <label>方式 1：命令行模板（含 {input} {output} {pitch} 占位符）</label>
+          <input id="cfgRvcCmd" placeholder='例如：E:\RVC\runtime\python.exe E:\RVC\infer_cli.py -i "{input}" -o "{output}" -p {pitch} -m E:\RVC\assets\weights\TA.pth'>
+        </div>
+        <div>
+          <label>方式 2：本地 HTTP 翻唱接口地址（POST {"audio_base64","pitch"} 返回 wav）</label>
+          <input id="cfgRvcHttp" placeholder="http://127.0.0.1:7865/sing">
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h">音频解码器 ffmpeg</div>
+        <div class="row"><input id="cfgFfmpeg" class="mono"><button class="btn" style="flex-shrink:0" onclick="browseFolder('cfgFfmpeg')">选择文件夹…</button></div>
+      </div>
+
+      <button class="btn primary" style="padding:12px 28px;font-size:14px" onclick="saveConfig()">保存全部配置</button>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const ENGINE_ORDER = ['gpt_sovits','fish','cosyvoice','openai_tts','custom_cmd'];
+let S = { config:{default_params:{}}, refs:[], takes:[], pushed:[], engines:{}, engine_labels:{} };
+let activePage = 'synth';
+let takeFilter = 'all';
+let singUpload = null;
+let player = new Audio();
+let playingTakeId = null;
+let playerRaf = null;
+
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+function fmtTime(sec){ sec=Math.max(0,Math.floor(sec||0)); return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'); }
+
+function toast(msg, ms){
+  const t=$('toast'); t.textContent=msg; t.classList.add('show');
+  clearTimeout(t._tm); t._tm=setTimeout(()=>t.classList.remove('show'), ms||2600);
+}
+
+async function api(path, body){
+  const opt = body===undefined ? {} : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)};
+  const r = await fetch(path, opt);
+  const j = await r.json();
+  if(!r.ok || j.error) throw new Error(j.error || ('HTTP '+r.status));
+  return j;
+}
+
+function showBanner(id, text, type){
+  const el=$(id); el.style.display='block'; el.className='banner '+(type||'');
+  el.textContent=text;
+}
+
+function goPage(p){
+  activePage=p;
+  document.querySelectorAll('.page').forEach(el=>el.classList.toggle('active', el.id==='page-'+p));
+  document.querySelectorAll('.nav-btn').forEach(el=>el.classList.toggle('active', el.dataset.page===p));
+  if(p==='push'||p==='settings') loadState(false, true);
+}
+
+function copyText(t){
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(t).then(()=>toast('已复制：'+t)).catch(()=>fallbackCopy(t));
+  } else fallbackCopy(t);
+}
+function fallbackCopy(t){
+  const ta=document.createElement('textarea'); ta.value=t; document.body.appendChild(ta); ta.select();
+  try{ document.execCommand('copy'); toast('已复制'); }catch(e){ toast('请手动选中复制'); }
+  document.body.removeChild(ta);
+}
+
+async function loadState(refreshEngines, alsoSettings){
+  try{
+    S = await api('/api/state'+(refreshEngines?'?refresh=1':''));
+    $('sidePhoneUrl').textContent = (S.phone_urls && S.phone_urls[0]) || ('http://电脑IP:8765');
+    $('pushBigUrl').textContent = (S.phone_urls && S.phone_urls[0]) || ('http://电脑IP:8765');
+    renderEngineCards();
+    renderRefs();
+    renderTakes();
+    renderPushed();
+    if(alsoSettings || activePage==='settings') fillConfigInputs();
+  }catch(e){
+    toast('连接桌面服务失败：'+e.message);
+  }
+}
+
+function renderEngineCards(){
+  const cur = S.config.active_engine || 'gpt_sovits';
+  $('engineCards').innerHTML = ENGINE_ORDER.map(k=>{
+    const st = S.engines[k]||{ok:false,detail:'检测中'};
+    const label = S.engine_labels[k]||k;
+    const sub = k==='gpt_sovits'?'推荐 · 支持权重切换':(k==='custom_cmd'?'任意本地模型':'高质量克隆');
+    return `<button class="eng-item ${cur===k?'sel':''}" onclick="selectEngine('${k}')">
+      <div class="eng-name">${esc(label)}</div>
+      <div class="eng-st"><span class="dot ${st.ok?'on':''}"></span>${st.ok?'在线':'未连接'} · ${esc(sub)}</div>
+    </button>`;
+  }).join('');
+  $('btnLaunchGpt').style.display = cur==='gpt_sovits' ? 'inline-flex' : 'none';
+  const hints = {
+    gpt_sovits: S.engines.gpt_sovits?.ok ? 'GPT-SoVITS 后端已连接，可以直接合成' : 'GPT-SoVITS 还没连上：去「引擎与设置」填整合包目录并一键启动',
+    fish: 'Fish Speech 本地服务地址：'+(S.config.fish_url||''),
+    cosyvoice: 'CosyVoice FastAPI 地址：'+(S.config.cosy_url||''),
+    openai_tts: 'OpenAI 兼容接口：'+(S.config.openai_tts_url||''),
+    custom_cmd: '使用自定义命令行模板（在「引擎与设置」里配置）'
+  };
+  $('engineHint').textContent = hints[cur]||'';
+}
+
+async function selectEngine(k){
+  S.config.active_engine = k;
+  renderEngineCards();
+  try{ await api('/api/config', {active_engine:k}); }catch(e){ toast(e.message); }
+}
+
+async function refreshEngines(){
+  toast('正在检测各引擎连接…', 1200);
+  await loadState(true);
+  toast('引擎状态已刷新');
+}
+
+// ---------------- 参考声线 ----------------
+function renderRefs(){
+  const cur = S.config.active_ref_id;
+  $('refCount').textContent = S.refs.length ? S.refs.length+' 个声线' : '';
+  $('refList').innerHTML = S.refs.map(r=>`
+    <div class="ref-item ${r.id===cur?'sel':''}" data-refid="${r.id}">
+      <div class="ref-top" onclick="pickRef('${r.id}')">
+        <div style="min-width:0"><div class="ref-name">${esc(r.name)}</div><div class="ref-meta">${r.duration}s · ${r.id===cur?'当前使用':''}</div></div>
+        <div class="row" style="gap:4px;flex-shrink:0">
+          <button class="btn sm" onclick="event.stopPropagation();playRef('${r.id}','${r.wav_url}')">▶</button>
+          <button class="btn sm danger-text" onclick="event.stopPropagation();delRef('${r.id}')">删</button>
+        </div>
+      </div>
+      <canvas class="wave-canvas" width="640" height="52" data-peaks='${JSON.stringify(r.peaks||[])}' style="pointer-events:none"></canvas>
+      <input class="ref-input" placeholder="声线备注名" value="${esc(r.name)}" onchange="updateRef('${r.id}',{name:this.value})">
+      <input class="ref-input" placeholder="参考音频原话（必须和片段里说的完全一致！）" value="${esc(r.ref_text)}" onchange="updateRef('${r.id}',{ref_text:this.value})">
+    </div>
+  `).join('') || '<div style="text-align:center;color:var(--sub);padding:20px 0;font-size:12px">还没有参考声线，点上方框导入第一段吧</div>';
+  drawStaticWaves($('refList'));
+}
+
+function drawStaticWaves(root){
+  root.querySelectorAll('canvas.wave-canvas').forEach(cv=>{
+    const ctx=cv.getContext('2d');
+    const peaks=JSON.parse(cv.dataset.peaks||'[]');
+    ctx.clearRect(0,0,cv.width,cv.height);
+    if(!peaks.length){ return; }
+    const bw = cv.width / peaks.length;
+    ctx.fillStyle='#B7C6DB';
+    peaks.forEach((p,i)=>{
+      const h=Math.max(3, Math.min(1,p*2.4)*(cv.height-8));
+      ctx.beginPath();
+      if(ctx.roundRect) ctx.roundRect(i*bw+bw*0.2, (cv.height-h)/2, Math.max(1,bw*0.6), h, 2);
+      else ctx.rect(i*bw+bw*0.2, (cv.height-h)/2, Math.max(1,bw*0.6), h);
+      ctx.fill();
+    });
+  });
+}
+
+async function uploadRefFiles(files){
+  for(const f of files){
+    toast('正在提取音轨并清洗「'+f.name+'」…', 4000);
+    try{
+      const qs = new URLSearchParams({filename:f.name, name:f.name.replace(/\.[^.]+$/,'')});
+      const r = await fetch('/api/refs/upload?'+qs.toString(), {method:'POST', body:f});
+      const j = await r.json();
+      if(!r.ok || j.error) throw new Error(j.error||'导入失败');
+      toast('已生成参考声线（'+j.ref.duration+' 秒），记得核对下方「原话」');
+    }catch(e){ toast('导入失败：'+e.message, 5000); }
+  }
+  await loadState(false);
+}
+$('refDrop').onclick = ()=>$('refFileInput').click();
+$('refFileInput').onchange = e=>{ if(e.target.files.length) uploadRefFiles(e.target.files); e.target.value=''; };
+['dragenter','dragover'].forEach(ev=>$('refDrop').addEventListener(ev, e=>{ e.preventDefault(); $('refDrop').classList.add('drag'); }));
+['dragleave','drop'].forEach(ev=>$('refDrop').addEventListener(ev, e=>{ e.preventDefault(); $('refDrop').classList.remove('drag'); }));
+$('refDrop').addEventListener('drop', e=>{ if(e.dataTransfer.files.length) uploadRefFiles(e.dataTransfer.files); });
+
+let refAudio = new Audio();
+function playRef(id, url){
+  refAudio.pause();
+  if(refAudio._src === url && !refAudio.ended){ return; }
+  refAudio._src = url; refAudio.src = url; refAudio.play().catch(()=>{});
+}
+async function pickRef(id){
+  S.config.active_ref_id = id;
+  renderRefs();
+  await api('/api/refs/update', {id, set_active:true});
+}
+async function updateRef(id, patch){
+  await api('/api/refs/update', Object.assign({id}, patch));
+  toast('参考声线信息已保存');
+}
+async function delRef(id){
+  if(!confirm('删除这个参考声线？已合成的语音不受影响。')) return;
+  await api('/api/refs/delete', {id});
+  await loadState(false);
+}
+
+// ---------------- 参数与预设 ----------------
+function syncVal(id, vid, suffix){
+  $(vid).textContent = $(id).value + (suffix||'');
+}
+function readParams(){
+  return {
+    speed: parseFloat($('pSpeed').value),
+    pitch_semi: parseFloat($('pPitch').value),
+    reverb: parseFloat($('pReverb').value),
+    presence: parseFloat($('pPres').value),
+    bass: parseFloat($('pBass').value),
+    loudnorm: $('pLoudnorm').checked,
+    denoise: $('pDenoise').checked,
+    temperature: parseFloat($('pTemp').value)||1.0,
+    top_p: parseFloat($('pTopP').value)||1.0,
+    top_k: parseInt($('pTopK').value)||5
+  };
+}
+function writeParams(p){
+  if(!p) return;
+  if(p.speed!=null){ $('pSpeed').value=p.speed; $('pSpeedV').textContent=Number(p.speed).toFixed(2).replace(/0$/,'')+'x'; }
+  if(p.pitch_semi!=null){ $('pPitch').value=p.pitch_semi; $('pPitchV').textContent=(+p.pitch_semi).toFixed(1); }
+  if(p.reverb!=null){ $('pReverb').value=p.reverb; $('pReverbV').textContent=Math.round(p.reverb*100)+'%'; }
+  if(p.presence!=null){ $('pPres').value=p.presence; $('pPresV').textContent=p.presence+' dB'; }
+  if(p.bass!=null){ $('pBass').value=p.bass; $('pBassV').textContent=p.bass+' dB'; }
+  if(p.loudnorm!=null) $('pLoudnorm').checked=!!p.loudnorm;
+  if(p.denoise!=null) $('pDenoise').checked=!!p.denoise;
+  if(p.temperature!=null) $('pTemp').value=p.temperature;
+  if(p.top_p!=null) $('pTopP').value=p.top_p;
+  if(p.top_k!=null) $('pTopK').value=p.top_k;
+}
+function applyPreset(k){
+  const base = Object.assign({}, S.config.default_params||{});
+  if(k==='raw') writeParams(Object.assign(base,{pitch_semi:0,reverb:0,presence:0,bass:0,loudnorm:true,denoise:false}));
+  if(k==='clear') writeParams(Object.assign(base,{pitch_semi:0,reverb:0,presence:2.0,bass:-1.0,loudnorm:true,denoise:false}));
+  if(k==='warm') writeParams(Object.assign(base,{pitch_semi:0,reverb:0.12,presence:-0.5,bass:2.5,loudnorm:true,denoise:false}));
+  if(k==='room') writeParams(Object.assign(base,{pitch_semi:0,reverb:0.38,presence:1.0,bass:0,loudnorm:true,denoise:false}));
+  if(k==='bright') writeParams(Object.assign(base,{pitch_semi:2.0,reverb:0.06,presence:2.5,bass:-1.5,loudnorm:true,denoise:false}));
+  toast('已套用预设，可以直接合成试听');
+}
+async function saveDefaults(){
+  const params = readParams();
+  S.config.default_params = params;
+  await api('/api/config', {default_params:params});
+  toast('已保存为以后新合成的默认调音参数');
+}
+
+// ---------------- 合成与版本卡片 ----------------
+async function runSynth(){
+  const text = $('synthText').value.trim();
+  if(!text){ showBanner('synthBanner','请先输入想让 TA 说的台词','err'); return; }
+  const engine = S.config.active_engine;
+  const btn = $('btnSynth'); btn.disabled=true; btn.textContent='正在用电脑显卡合成中…';
+  showBanner('synthBanner','正在调用 '+(S.engine_labels[engine]||engine)+' 推理 + 后期调音，请稍候（首次模型加载可能稍慢）…');
+  try{
+    const j = await api('/api/synth', {
+      engine, ref_id:S.config.active_ref_id, text,
+      split_lines: $('splitLines').checked, params: readParams()
+    });
+    showBanner('synthBanner','✓ 已生成 '+j.takes.length+' 条语音，点击下方播放试听，满意后点「传回手机」','ok');
+    await loadState(false);
+    setTimeout(()=>playTake(j.takes[0].id, j.takes[0].wav_url), 300);
+  }catch(e){
+    showBanner('synthBanner', e.message, 'err');
+  }finally{
+    btn.disabled=false; btn.textContent='开始克隆合成';
+  }
+}
+
+function setTakeFilter(f){
+  takeFilter=f;
+  $('fltAll').classList.toggle('on', f==='all');
+  $('fltStar').classList.toggle('on', f==='star');
+  renderTakes();
+}
+
+function renderTakes(){
+  const starOnly = takeFilter==='star';
+  $('takeCount').textContent = '共 '+S.takes.length+' 条';
+  const renderList = (list, elId) => {
+    const html = list.map(t=>{
+      const pr = t.params||{};
+      return `<div class="take ${t.starred?'starred':''}" data-takeid="${t.id}">
+        <div class="row" style="align-items:flex-start">
+          <div class="take-title" title="点击重命名" onclick="renameTake('${t.id}', this.textContent)">${esc(t.title)}</div>
+          <button class="btn sm" style="color:${t.starred?'#D49B16':'var(--sub)'}" title="标星收藏" onclick="starTake('${t.id}', ${!t.starred})">★</button>
+          <button class="btn sm danger-text" title="删除" onclick="delTake('${t.id}')">✕</button>
+        </div>
+        <div class="tags">
+          <span class="tag">${esc(t.engine_label||t.engine)}</span>
+          ${t.ref_name?`<span class="tag">声线：${esc(t.ref_name)}</span>`:''}
+          <span class="tag">${t.duration}s</span>
+          ${t.pushed_count?`<span class="tag" style="color:var(--blue-deep)">已推手机 ×${t.pushed_count}</span>`:''}
+        </div>
+        <div class="wave-wrap" onclick="seekTake('${t.id}', event)"><canvas id="wc_${t.id}" width="800" height="80"></canvas></div>
+        <div class="play-row">
+          <button class="play-btn ${playingTakeId===t.id?'playing':''}" id="pb_${t.id}" onclick="playTake('${t.id}','${t.wav_url}')">${playingTakeId===t.id?'❚❚':'▶'}</button>
+          <div class="progress-line" onclick="seekProgress('${t.id}', event)"><div class="progress-in" id="pi_${t.id}" style="width:${playingTakeId===t.id?'0':0}%"></div></div>
+          <span class="time-txt" id="pt_${t.id}">0:00 / ${fmtTime(t.duration)}</span>
+        </div>
+        <div class="retune-box">
+          <div class="retune-grid">
+            <div><label>变调 <span id="rp_${t.id}">${pr.pitch_semi||0}</span></label><input type="range" min="-12" max="12" step="0.5" value="${pr.pitch_semi||0}" oninput="$('rp_${t.id}').textContent=this.value" id="rpi_${t.id}"></div>
+            <div><label>语速 <span id="rs_${t.id}">1</span></label><input type="range" min="0.7" max="1.4" step="0.05" value="1" oninput="$('rs_${t.id}').textContent=this.value" id="rsi_${t.id}"></div>
+            <div><label>混响 <span id="rr_${t.id}">${Math.round((pr.reverb||0)*100)}%</span></label><input type="range" min="0" max="0.8" step="0.05" value="${pr.reverb||0}" oninput="$('rr_${t.id}').textContent=Math.round(this.value*100)+'%'" id="rri_${t.id}"></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
+            <span class="ref-meta">基于原始干声无损重出</span>
+            <button class="btn sm" id="rtbtn_${t.id}" onclick="retuneTake('${t.id}')">按新参数再出一版</button>
+          </div>
+        </div>
+        <div class="row" style="flex-wrap:wrap">
+          <button class="btn primary sm" style="flex:1" onclick="pushTake('${t.id}', this)">⇄ 传回手机</button>
+          <a class="btn sm" href="${t.wav_url}?dl=1">WAV</a>
+          <a class="btn sm" href="${t.mp3_url}?dl=1">MP3</a>
+        </div>
+      </div>`;
+    }).join('') || '<div style="color:var(--sub);font-size:12px;padding:12px 0">暂无语音版本</div>';
+    $(elId).innerHTML = html;
+  };
+  renderList(S.takes.filter(t=>!starOnly || t.starred), 'takesGrid');
+  renderList(S.takes.filter(t=>t.kind==='sing').slice(0,20), 'singTakesGrid');
+  S.takes.forEach(t=>drawWave(t.id, 0));
+}
+
+function drawWave(id, ratio){
+  const t = S.takes.find(x=>x.id===id);
+  const cv = $('wc_'+id);
+  if(!t || !cv) return;
+  const ctx = cv.getContext('2d');
+  const w=cv.width, h=cv.height;
+  ctx.clearRect(0,0,w,h);
+  const peaks = t.peaks && t.peaks.length ? t.peaks : new Array(60).fill(0.3);
+  const bw = w/peaks.length;
+  peaks.forEach((p,i)=>{
+    const bh = Math.max(3, Math.min(1, p*2.2)*(h-10));
+    ctx.fillStyle = (i/peaks.length) <= ratio ? '#6E93C8' : '#C8D3E3';
+    const x=i*bw+bw*0.2, y=(h-bh)/2, bwid=Math.max(1,bw*0.6);
+    if(ctx.roundRect){ ctx.beginPath(); ctx.roundRect(x,y,bwid,bh,2); ctx.fill(); } else ctx.fillRect(x,y,bwid,bh);
+  });
+}
+
+player.ontimeupdate = ()=>{
+  if(!playingTakeId) return;
+  const t = S.takes.find(x=>x.id===playingTakeId);
+  if(!t) return;
+  const ratio = player.duration ? player.currentTime/player.duration : 0;
+  const pi=$('pi_'+playingTakeId), pt=$('pt_'+playingTakeId);
+  if(pi) pi.style.width=(ratio*100).toFixed(1)+'%';
+  if(pt) pt.textContent=fmtTime(player.currentTime)+' / '+fmtTime(player.duration||t.duration);
+  drawWave(playingTakeId, ratio);
+};
+player.onended = ()=>{
+  if(playingTakeId){
+    const id=playingTakeId; playingTakeId=null;
+    drawWave(id,0);
+    const pi=$('pi_'+id), pt=$('pt_'+id), pb=$('pb_'+id), t=S.takes.find(x=>x.id===id);
+    if(pi) pi.style.width='0%';
+    if(pt&&t) pt.textContent='0:00 / '+fmtTime(t.duration);
+    if(pb){ pb.textContent='▶'; pb.classList.remove('playing'); }
+  }
+};
+
+function playTake(id, url){
+  const btn=$('pb_'+id);
+  if(playingTakeId===id){
+    if(player.paused){ player.play(); btn.textContent='❚❚'; btn.classList.add('playing'); }
+    else { player.pause(); btn.textContent='▶'; btn.classList.remove('playing'); }
+    return;
+  }
+  if(playingTakeId){ drawWave(playingTakeId,0); }
+  playingTakeId=id;
+  player.src=url; player.currentTime=0; player.play();
+  document.querySelectorAll('.play-btn').forEach(b=>{ b.textContent='▶'; b.classList.remove('playing'); });
+  if(btn){ btn.textContent='❚❚'; btn.classList.add('playing'); }
+}
+function seekProgress(id, ev){
+  if(playingTakeId!==id){ playTake(id, (S.takes.find(x=>x.id===id)||{}).wav_url); }
+  const r=ev.currentTarget.getBoundingClientRect();
+  if(player.duration) player.currentTime = player.duration * ((ev.clientX-r.left)/r.width);
+}
+function seekTake(id, ev){
+  if(playingTakeId!==id){ playTake(id, (S.takes.find(x=>x.id===id)||{}).wav_url); }
+  const r=ev.currentTarget.getBoundingClientRect();
+  if(player.duration) player.currentTime = player.duration * ((ev.clientX-r.left)/r.width);
+}
+
+async function retuneTake(id){
+  const p = Object.assign({}, (S.takes.find(t=>t.id===id)||{}).params||{});
+  p.pitch_semi = parseFloat($('rpi_'+id).value);
+  p.speed_post = parseFloat($('rsi_'+id).value);
+  p.reverb = parseFloat($('rri_'+id).value);
+  const b=$('rtbtn_'+id); b.disabled=true; b.textContent='处理中…';
+  try{
+    const j = await api('/api/retune', {id, params:p});
+    await loadState(false);
+    toast('已生成微调版本（原版保留可对比）');
+    setTimeout(()=>playTake(j.take.id, j.take.wav_url), 250);
+  }catch(e){ toast(e.message, 4000); b.disabled=false; b.textContent='按新参数再出一版'; }
+}
+async function starTake(id, starred){ await api('/api/takes/star',{id,starred}); await loadState(false); }
+async function renameTake(id, oldTitle){
+  const t = prompt('给这条语音起个名字（方便在手机上认）：', oldTitle);
+  if(t && t.trim()){ await api('/api/takes/rename',{id,title:t.trim()}); await loadState(false); }
+}
+async function delTake(id){
+  if(playingTakeId===id){ player.pause(); playingTakeId=null; }
+  await api('/api/takes/delete',{id}); await loadState(false);
+}
+async function pushTake(id, btn){
+  btn.disabled=true;
+  try{
+    const j = await api('/api/push', {take_id:id});
+    S.pushed=j.pushed; S.takes=j.takes;
+    renderTakes(); renderPushed();
+    toast('已推送到手机！打开手机 App 音色工坊 →「电脑推送收件箱」即可看到', 3600);
+  }catch(e){ toast('推送失败：'+e.message); }
+  finally{ btn.disabled=false; }
+}
+
+// ---------------- 唱歌 ----------------
+$('singDrop').onclick = ()=>$('singFileInput').click();
+$('singFileInput').onchange = e=>{ if(e.target.files.length) uploadSingFile(e.target.files[0]); e.target.value=''; };
+['dragenter','dragover'].forEach(ev=>$('singDrop').addEventListener(ev, e=>{ e.preventDefault(); $('singDrop').classList.add('drag'); }));
+['dragleave','drop'].forEach(ev=>$('singDrop').addEventListener(ev, e=>{ e.preventDefault(); $('singDrop').classList.remove('drag'); }));
+$('singDrop').addEventListener('drop', e=>{ if(e.dataTransfer.files.length) uploadSingFile(e.dataTransfer.files[0]); });
+
+async function uploadSingFile(f){
+  toast('正在读取歌曲并转码…', 3000);
+  try{
+    const qs = new URLSearchParams({filename:f.name});
+    const r = await fetch('/api/audio/upload?'+qs.toString(), {method:'POST', body:f});
+    const j = await r.json();
+    if(j.error) throw new Error(j.error);
+    singUpload = j;
+    $('singFileBox').innerHTML = `<div style="background:#F8FAFD;border-radius:11px;padding:12px;margin-top:8px">
+      <div style="font-weight:600;margin-bottom:4px">${esc(j.filename)}</div>
+      <div class="ref-meta" style="margin-bottom:8px">时长约 ${j.duration}s</div>
+      <audio controls src="${j.url}" style="width:100%;height:32px"></audio>
+    </div>`;
+    toast('歌曲已就绪');
+  }catch(e){ toast('读取歌曲失败：'+e.message, 4500); }
+}
+
+async function runSing(){
+  if(!singUpload){ showBanner('singBanner','请先选择一首歌曲或人声片段','err'); return; }
+  const btn=$('btnSing'); btn.disabled=true; btn.textContent='电脑正在用 AI 翻唱换音色…';
+  showBanner('singBanner','正在跑 RVC / 翻唱后端并润色，通常需要 10～60 秒，请稍候…');
+  try{
+    await api('/api/sing', {file:singUpload.file, pitch:parseFloat($('singPitch').value), params:readParams()});
+    showBanner('singBanner','✓ 翻唱完成！下方生成新版本，可试听并点「传回手机」','ok');
+    await loadState(false);
+  }catch(e){
+    showBanner('singBanner', e.message, 'err');
+  }finally{
+    btn.disabled=false; btn.textContent='开始 AI 翻唱';
+  }
+}
+
+// ---------------- 手机推送列表 ----------------
+function renderPushed(){
+  const el=$('pushedList');
+  el.innerHTML = S.pushed.map(e=>{
+    const d=new Date((e.ts||0)*1000);
+    return `<div class="pushed-item">
+      <div style="min-width:0">
+        <div style="font-weight:600">${esc(e.title||'语音')}</div>
+        <div class="ref-meta">${d.toLocaleString('zh-CN')} · ${e.duration}s · ${esc(e.engine_label||'')}</div>
+      </div>
+      <button class="btn sm danger-text" onclick="removePush('${e.id}')">从手机列表撤回</button>
+    </div>`;
+  }).join('') || '<div style="color:var(--sub);padding:14px 0;font-size:12px">还没推送过语音。到「语音克隆合成」生成语音后点「传回手机」试试。</div>';
+}
+async function removePush(id){ await api('/api/push/delete',{id}); await loadState(false); }
+
+// ---------------- 设置页 ----------------
+function fillConfigInputs(){
+  const c=S.config;
+  $('cfgGptUrl').value=c.gpt_url||''; $('cfgGptDir').value=c.gpt_dir||''; $('cfgGptPy').value=c.gpt_python||'';
+  $('cfgFishUrl').value=c.fish_url||''; $('cfgCosyUrl').value=c.cosy_url||'';
+  $('cfgOaiUrl').value=c.openai_tts_url||''; $('cfgOaiModel').value=c.openai_tts_model||'';
+  $('cfgOaiVoice').value=c.openai_tts_voice||''; $('cfgOaiKey').value=c.openai_tts_key||'';
+  $('cfgCustomCmd').value=c.custom_cmd||''; $('cfgRvcCmd').value=c.rvc_command||'';
+  $('cfgRvcHttp').value=c.rvc_http_url||''; $('cfgFfmpeg').value=c.ffmpeg_path||'';
+}
+async function saveConfig(silent){
+  const body = {
+    gpt_url:$('cfgGptUrl').value.trim(), gpt_dir:$('cfgGptDir').value.trim(), gpt_python:$('cfgGptPy').value.trim(),
+    fish_url:$('cfgFishUrl').value.trim(), cosy_url:$('cfgCosyUrl').value.trim(),
+    openai_tts_url:$('cfgOaiUrl').value.trim(), openai_tts_model:$('cfgOaiModel').value.trim(),
+    openai_tts_voice:$('cfgOaiVoice').value.trim(), openai_tts_key:$('cfgOaiKey').value.trim(),
+    custom_cmd:$('cfgCustomCmd').value.trim(), rvc_command:$('cfgRvcCmd').value.trim(),
+    rvc_http_url:$('cfgRvcHttp').value.trim(), ffmpeg_path:$('cfgFfmpeg').value.trim()
+  };
+  await api('/api/config', body);
+  Object.assign(S.config, body);
+  showBanner('cfgSaved', '✓ 配置已保存并生效', 'ok');
+  if(!silent) toast('配置已保存');
+  await loadState(true);
+}
+
+async function browseFolder(targetId){
+  toast('在电脑屏幕上弹出的窗口里选择文件夹…', 5000);
+  try{
+    const j = await api('/api/browse_folder', {});
+    if(j.path){
+      const el=$(targetId);
+      el.value = (targetId==='cfgFfmpeg' && !j.path.toLowerCase().endsWith('.exe')) ? (j.path.replace(/[\\/]$/,'')+'\\ffmpeg.exe') : j.path;
+      await saveConfig(true);
+      toast('路径已填入并保存');
+    }
+  }catch(e){ toast('打开文件夹选择框失败：'+e.message); }
+}
+
+async function launchGptSovits(fromSettings){
+  if(fromSettings){ try{ await saveConfig(true); }catch(e){ showBanner('cfgSaved', e.message, 'err'); return; } }
+  try{
+    const j = await api('/api/gptsovits/launch', {});
+    toast('已启动 GPT-SoVITS（PID '+j.info.pid+'），正在后台加载模型到显卡…', 5000);
+    if(fromSettings) showBanner('cfgSaved', '已拉起 GPT-SoVITS：'+j.info.script+'。模型加载约需 20～60 秒，稍后点上方「刷新引擎状态」查看。', 'ok');
+  }catch(e){
+    if(fromSettings) showBanner('cfgSaved', e.message, 'err');
+    else toast(e.message, 5000);
+  }
+}
+
+async function loadWeights(){
+  const j = await api('/api/weights');
+  const fill=(id, arr, ph)=>{
+    $(id).innerHTML = `<option value="">${ph}（共 ${arr.length} 个）</option>` + arr.map(p=>`<option value="${esc(p)}">${esc(p)}</option>`).join('');
+  };
+  fill('gptWeightsSel', j.gpt||[], '选择 GPT .ckpt 权重');
+  fill('sovitsWeightsSel', j.sovits||[], '选择 SoVITS .pth 权重');
+  toast('权重扫描完成');
+}
+async function setWeight(kind){
+  const path = kind==='gpt' ? $('gptWeightsSel').value : $('sovitsWeightsSel').value;
+  if(!path){ toast('请先点「扫描本地权重文件」并选一个文件'); return; }
+  toast('正在切换权重，加载到显卡需要几秒…');
+  try{
+    await api('/api/gptsovits/set_weight', {kind, path});
+    toast('权重切换成功');
+  }catch(e){ toast('切换失败：'+e.message, 5000); }
+}
+
+// 后台轻量刷新引擎状态点
+setInterval(async ()=>{
+  if(document.hidden) return;
+  try{
+    const j = await api('/api/engine_status', {});
+    S.engines=j; renderEngineCards();
+  }catch(e){}
+}, 9000);
+
+loadState(true, true);
+</script>
+</body>
+</html>

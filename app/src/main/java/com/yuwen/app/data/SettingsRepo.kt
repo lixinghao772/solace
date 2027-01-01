@@ -126,6 +126,13 @@ object SettingsRepo {
         if (::db.isInitialized) characters.value = db.getCharacters()
     }
 
+    fun saveCharacterSampleOnly(c: CharacterProfile?, wavPath: String, refText: String) {
+        if (c == null) return
+        val fresh = db.getCharacter(c.id) ?: c
+        saveCharacter(fresh.copy(refAudioPath = wavPath, refText = refText.ifBlank { fresh.refText }))
+        bumpData()
+    }
+
     fun bumpData() { dataVersion.intValue++ }
 
     fun saveCharacter(c: CharacterProfile) {

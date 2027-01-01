@@ -29,7 +29,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.yuwen.app.data.ChatMessage
 import com.yuwen.app.data.SettingsRepo
+import com.yuwen.app.voice.PcInboxItem
 import com.yuwen.app.voice.PcVoiceBridge
 import com.yuwen.app.voice.VoicePlayer
 import com.yuwen.app.voice.WavUtil
@@ -199,6 +201,27 @@ fun VoiceStudioScreen(charId: String, onBack: () -> Unit) {
             var singLyrics by remember { mutableStateOf("风吹过，路口尽头，你还在等我吗。") }
             var singLocalBusy by remember { mutableStateOf(false) }
 
+            var inboxItems by remember { mutableStateOf<List<PcInboxItem>>(emptyList()) }
+            var inboxLoading by remember { mutableStateOf(false) }
+            var inboxBusyId by remember { mutableStateOf("") }
+            var inboxMsg by remember { mutableStateOf("") }
+            var sendChooserFor by remember { mutableStateOf("") }
+            fun loadPcInbox(manual: Boolean) {
+                if (inboxLoading || pcUrl.isBlank()) return
+                inboxLoading = true
+                scope.launch {
+                    val r = PcVoiceBridge.fetchInbox(pcUrl.trim())
+                    inboxLoading = false
+                    r.onSuccess { (_, list) ->
+                        inboxItems = list
+                        if (manual) inboxMsg = if (list.isEmpty()) "已连上电脑，但电脑端还没推送过语音（去电脑软件里点「传回手机」）" else "✓ 拉取到 ${list.size} 条电脑推送语音"
+                    }.onFailure { e ->
+                        if (manual) inboxMsg = "拉取失败：" + (e.message ?: "连不上电脑")
+                    }
+                }
+            }
+            LaunchedEffect(Unit) { loadPcInbox(false) }
+
             val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
                 if (granted) {
                     val f = File(ctx.filesDir, "ref_audio/rec_${System.currentTimeMillis()}.wav")
@@ -323,7 +346,7 @@ fun VoiceStudioScreen(charId: String, onBack: () -> Unit) {
                         "第四步 · 保存试听：点「保存到手机本地并启用克隆」→ 在最下方输入一句话点「合成并播放」试听。不满意就调「音调微调」或换更干净的片段。",
                         "第五步 · 聊天发语音：回聊天页，在输入框右侧或右上角菜单把语音频率调成「偶尔 / 优先」，TA 就会用克隆声线说话。"
                     ) else listOf(
-                        "电脑说话克隆：电脑装 Python 3.10～3.12，下载启动 GPT-SoVITS 官方 api_v2.py（默认 127.0.0.1:9880）。",
+                        "电脑说话克隆：推荐直接用电脑桌面软件 solace Studio（带界面调音、一键传回手机，同样监听 8765）；也可单独跑 GPT-SoVITS 整合包的 api_v2.py（默认 127.0.0.1:9880）配合本桥脚本。",
                         "点下方「保存 voice_server.py 到下载目录」，把脚本通过微信/QQ 发到电脑；同文件夹运行 python voice_server.py --port 8765（第一次测通可加 --mock）。",
                         "Windows 防火墙弹窗勾选「专用网络」；手机与电脑连同一个 Wi-Fi；电脑 cmd 运行 ipconfig 查 IPv4 地址（如 192.168.1.8）。",
                         "下方切到「电脑 GPU 声线」，地址填 http://电脑IP:8765 →「测试电脑连接」→ 下面导入/录好参考音点「保存并上传到电脑声卡」。",
@@ -433,6 +456,99 @@ fun VoiceStudioScreen(charId: String, onBack: () -> Unit) {
                         }
                         Text("模型包为官方 ZipVoice 蒸馏 int8 与 vocos 24kHz 声码器（约 180 MB）。推理固定走稳定 CPU（NNAPI 实验后端易出杂音已默认关闭）。", fontSize = 11.sp, color = p.sub, lineHeight = 16.sp)
                         GlassSlider("CPU 线程数（推荐 6）", s.localTtsThreads.toFloat(), 2f..8f, { v -> SettingsRepo.updateSettings { it.copy(localTtsThreads = v.toInt()) } }, "${s.localTtsThreads} 线程")
+                    }
+                }
+            }
+
+            // 电脑推送收件箱：桌面端 solace Studio 调好语音一键传回手机
+            SectionHeader("From PC", "电脑推送收件箱", "电脑端 solace Studio 调好语音点「传回手机」，在这里一键收进手机")
+            GlassSurface {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("电脑地址：$pcUrl", fontSize = 11.5.sp, color = p.sub, modifier = Modifier.weight(1f), maxLines = 1)
+                        SolidButton(
+                            if (inboxLoading) "拉取中…" else "拉取电脑推送",
+                            onClick = { loadPcInbox(true) },
+                            small = true, enabled = !inboxLoading
+                        )
+                    }
+                    Text("也可以在电脑上直接选好引擎模型说话，手机开「电脑 GPU 声线」就能实时用电脑大模型聊天发声。", fontSize = 11.5.sp, color = p.sub, lineHeight = 17.sp)
+                    if (inboxMsg.isNotBlank()) {
+                        Text(inboxMsg, fontSize = 12.sp, color = if (inboxMsg.startsWith("✓")) p.ink else p.accent, lineHeight = 18.sp)
+                    }
+                    if (sendChooserFor.isNotBlank() && allChars.isNotEmpty()) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("选要把这条语音发给哪位角色（会作为 TA 发来的语音条出现在聊天里）：", fontSize = 12.sp, color = p.ink)
+                                FlowRowChipsSimple(allChars.map { it.id to it.name }, "") { cid ->
+                                    val ch = allChars.firstOrNull { it.id == cid }
+                                    val target = inboxItems.firstOrNull { it.id == sendChooserFor }
+                                    if (ch != null && target != null) {
+                                        scope.launch {
+                                            inboxBusyId = target.id
+                                            val r = PcVoiceBridge.downloadInboxWav(ctx, pcUrl.trim(), target.id)
+                                            r.onSuccess { wavF ->
+                                                val dur = kotlin.math.round(target.duration).toInt().coerceAtLeast(1)
+                                                SettingsRepo.db.insertMessage(
+                                                    ChatMessage(
+                                                        id = java.util.UUID.randomUUID().toString(),
+                                                        characterId = ch.id, role = "assistant", kind = "voice", text = "",
+                                                        audioPath = wavF.absolutePath, durationSec = dur
+                                                    )
+                                                )
+                                                SettingsRepo.bumpData()
+                                                inboxMsg = "✓ 已发进「${ch.name}」的聊天对话框，去聊天页就能看到并收听"
+                                            }.onFailure { e -> inboxMsg = "发送失败：" + (e.message ?: "") }
+                                            inboxBusyId = ""
+                                            sendChooserFor = ""
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    inboxItems.take(12).forEach { item ->
+                        val dt = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA).format(java.util.Date(item.ts * 1000))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.canvas).padding(10.dp)) {
+                            Text(item.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text("$dt · ${item.engineLabel} · ${"%.1f".format(item.duration)}s" + (if (item.text.isNotBlank()) " · ${item.text}" else ""), fontSize = 11.sp, color = p.sub, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SolidButton(
+                                    if (inboxBusyId == item.id) "处理中…" else "播放",
+                                    onClick = {
+                                        scope.launch {
+                                            inboxBusyId = item.id
+                                            PcVoiceBridge.downloadInboxWav(ctx, pcUrl.trim(), item.id)
+                                                .onSuccess { f -> VoicePlayer.play(f, 0f) }
+                                                .onFailure { e -> inboxMsg = "拉取音频失败：" + (e.message ?: "") }
+                                            inboxBusyId = ""
+                                        }
+                                    }, small = true, accent = false, modifier = Modifier.weight(1f), enabled = inboxBusyId.isBlank()
+                                )
+                                if (allChars.isNotEmpty()) {
+                                    SolidButton("发进聊天", onClick = { sendChooserFor = if (sendChooserFor == item.id) "" else item.id }, small = true, modifier = Modifier.weight(1f))
+                                }
+                                if (item.hasRef) {
+                                    SolidButton(
+                                        "存为样本",
+                                        onClick = {
+                                            scope.launch {
+                                                inboxBusyId = item.id
+                                                val r = PcVoiceBridge.downloadRefWav(ctx, pcUrl.trim(), item.refId)
+                                                r.onSuccess { rf ->
+                                                    refPath = rf.absolutePath
+                                                    if (item.refText.isNotBlank()) refText = item.refText
+                                                    persistLastSample(refPath, refText)
+                                                    SettingsRepo.saveCharacterSampleOnly(currentChar, refPath, refText.trim())
+                                                    inboxMsg = if (currentChar != null) "✓ 参考样本已存入手机并更新给「${currentChar.name}」，也已填到下方样本框" else "✓ 参考样本已填入下方「参考声线样本」框"
+                                                }.onFailure { e -> inboxMsg = "保存参考样本失败：" + (e.message ?: "") }
+                                                inboxBusyId = ""
+                                            }
+                                        }, small = true, accent = false, modifier = Modifier.weight(1f), enabled = inboxBusyId.isBlank()
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

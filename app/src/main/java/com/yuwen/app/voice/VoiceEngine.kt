@@ -31,6 +31,11 @@ import java.util.concurrent.TimeUnit
 
 data class PcHealth(val ok: Boolean, val backend: String, val refLoaded: Boolean, val device: String, val raw: String, val singReady: Boolean = false)
 
+data class PcInboxItem(
+    val id: String, val title: String, val text: String, val duration: Float,
+    val engineLabel: String, val refId: String, val refText: String, val ts: Long, val hasRef: Boolean
+)
+
 object PcVoiceBridge {
     private val http = OkHttpClient.Builder()
         .connectTimeout(4, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS).build()
@@ -90,6 +95,72 @@ object PcVoiceBridge {
         if (r1.isSuccess || !usedLan) return r1.getOrThrow()
         // Wi-Fi 绑定失败时再兜底普通连接，保证极端网络环境也能通
         return block(http).getOrThrow()
+    }
+
+    suspend fun fetchInbox(pcBaseUrl: String): Result<Pair<Boolean, List<PcInboxItem>>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (cli, _) = clientFor(pcBaseUrl)
+            val req = Request.Builder().url(root(pcBaseUrl) + "/solace/inbox").get().header("Connection", "close").build()
+            cli.newCall(req).execute().use { r ->
+                val body = r.body?.string().orEmpty()
+                if (!r.isSuccessful) throw IllegalStateException("电脑返回 HTTP ${r.code}（电脑端需运行 solace Studio 或新版桥脚本）")
+                val o = try { JSONObject(body) } catch (_: Exception) { throw IllegalStateException("电脑端不是新版 solace Studio 桌面软件") }
+                val arr = o.optJSONArray("items") ?: org.json.JSONArray()
+                val list = mutableListOf<PcInboxItem>()
+                for (i in 0 until arr.length()) {
+                    val it = arr.optJSONObject(i) ?: continue
+                    list.add(PcInboxItem(
+                        id = it.optString("id"), title = it.optString("title", "电脑推送语音"),
+                        text = it.optString("text", ""), duration = it.optDouble("duration", 0.0).toFloat(),
+                        engineLabel = it.optString("engine_label", "电脑合成"), refId = it.optString("ref_id", ""),
+                        refText = it.optString("ref_text", ""), ts = it.optLong("ts", 0L),
+                        hasRef = it.optBoolean("has_ref", false)
+                    ))
+                }
+                Pair(o.optBoolean("studio", true), list)
+            }
+        }
+    }
+
+    suspend fun downloadInboxWav(context: Context, pcBaseUrl: String, itemId: String): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = File(context.filesDir, "received_voice").apply { mkdirs() }
+            val out = File(dir, "inbox_${itemId}.wav")
+            if (out.exists() && out.length() > 44) return@runCatching out
+            val tmp = File(dir, "tmp_${itemId}_${System.currentTimeMillis()}.wav")
+            tmp.delete()
+            downloadToFile(pcBaseUrl, "/solace/inbox_wav?id=" + java.net.URLEncoder.encode(itemId, "UTF-8"), tmp)
+            if (tmp.length() < 44) throw IllegalStateException("电脑返回的音频为空")
+            if (!tmp.renameTo(out)) tmp.copyTo(out, overwrite = true)
+            out
+        }
+    }
+
+    suspend fun downloadRefWav(context: Context, pcBaseUrl: String, refId: String): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = File(context.filesDir, "received_voice").apply { mkdirs() }
+            val out = File(dir, "ref_${refId}.wav")
+            if (out.exists() && out.length() > 44) return@runCatching out
+            downloadToFile(pcBaseUrl, "/solace/ref_wav?id=" + java.net.URLEncoder.encode(refId, "UTF-8"), out)
+            if (out.length() < 44) throw IllegalStateException("电脑返回的参考音为空")
+            out
+        }
+    }
+
+    private suspend fun downloadToFile(pcBaseUrl: String, apiPath: String, dest: File) {
+        suspend fun attempt(c: OkHttpClient) {
+            val req = Request.Builder().url(root(pcBaseUrl) + apiPath).get().header("Connection", "close").build()
+            c.newCall(req).execute().use { r ->
+                if (!r.isSuccessful) throw IllegalStateException("下载失败 HTTP ${r.code}")
+                val b = r.body?.bytes() ?: throw IllegalStateException("电脑返回空内容")
+                dest.writeBytes(b)
+            }
+        }
+        val (cli, usedLan) = clientFor(pcBaseUrl)
+        try { attempt(cli) } catch (e: Exception) {
+            if (!usedLan) throw e
+            attempt(http)
+        }
     }
 
     suspend fun health(pcBaseUrl: String): Result<PcHealth> = withContext(Dispatchers.IO) {
