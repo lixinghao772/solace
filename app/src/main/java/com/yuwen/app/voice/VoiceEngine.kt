@@ -35,13 +35,68 @@ object PcVoiceBridge {
     private val http = OkHttpClient.Builder()
         .connectTimeout(4, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS).build()
     private val JSON = "application/json; charset=utf-8".toMediaType()
+    @Volatile private var appContext: Context? = null
+
+    fun init(context: Context) {
+        appContext = context.applicationContext
+    }
 
     private fun root(url: String) = url.trim().trimEnd('/')
 
+    private fun isLanHost(host: String): Boolean {
+        val h = host.lowercase().trim()
+        if (h == "localhost" || h.startsWith("127.") || h == "::1" || h == "10.0.2.2") return false
+        if (h.endsWith(".local")) return true
+        if (Regex("^172\\.(1[6-9]|2\\d|3[01])\\.").matches(h)) return true
+        return h.startsWith("192.168.") || h.startsWith("10.")
+    }
+
+    /** 手机开着 VPN/代理时，普通 OkHttp 会把局域网请求送进 VPN 隧道绕远路卡十几秒；
+     *  这里把局域网请求强制绑定到 Wi-Fi 底层 Network 的 socketFactory 直连电脑，并禁用 HTTP 代理与连接池复用。 */
+    private fun clientFor(url: String): Pair<OkHttpClient, Boolean> {
+        val ctx = appContext ?: return Pair(http, false)
+        val host = try { Uri.parse(root(url)).host.orEmpty() } catch (_: Exception) { "" }
+        if (!isLanHost(host)) return Pair(http, false)
+        return try {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            val wifi = cm.allNetworks.firstOrNull { n ->
+                val c = cm.getNetworkCapabilities(n)
+                c != null && c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) && !c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)
+            } ?: return Pair(http, false)
+            val dnsImpl = object : okhttp3.Dns {
+                override fun lookup(hostname: String): List<java.net.InetAddress> = try {
+                    wifi.getAllByName(hostname).toList()
+                } catch (_: Exception) { okhttp3.Dns.SYSTEM.lookup(hostname) }
+            }
+            val noProxySelector = object : java.net.ProxySelector() {
+                override fun select(uri: java.net.URI?): MutableList<java.net.Proxy> = mutableListOf(java.net.Proxy.NO_PROXY)
+                override fun connectFailed(uri: java.net.URI?, sa: java.net.SocketAddress?, ioe: java.io.IOException?) {}
+            }
+            val c = http.newBuilder()
+                .socketFactory(wifi.socketFactory)
+                .dns(dnsImpl)
+                .proxy(java.net.Proxy.NO_PROXY)
+                .proxySelector(noProxySelector)
+                .connectionPool(okhttp3.ConnectionPool(0, 1, TimeUnit.NANOSECONDS))
+                .connectTimeout(3, TimeUnit.SECONDS)
+                .build()
+            Pair(c, true)
+        } catch (_: Exception) { Pair(http, false) }
+    }
+
+    private suspend fun withLanHttp(url: String, block: (OkHttpClient) -> Result<File>): File {
+        val (c, usedLan) = clientFor(url)
+        val r1 = block(c)
+        if (r1.isSuccess || !usedLan) return r1.getOrThrow()
+        // Wi-Fi 绑定失败时再兜底普通连接，保证极端网络环境也能通
+        return block(http).getOrThrow()
+    }
+
     suspend fun health(pcBaseUrl: String): Result<PcHealth> = withContext(Dispatchers.IO) {
         runCatching {
-            val req = Request.Builder().url(root(pcBaseUrl) + "/health").get().build()
-            http.newCall(req).execute().use { r ->
+            val (cli, _) = clientFor(pcBaseUrl)
+            val req = Request.Builder().url(root(pcBaseUrl) + "/health").get().header("Connection", "close").build()
+            cli.newCall(req).execute().use { r ->
                 val body = r.body?.string().orEmpty()
                 if (!r.isSuccessful) throw IllegalStateException("电脑语音服务返回 HTTP ${r.code}（请确认 voice_server.py 已启动）")
                 val o = try { JSONObject(body) } catch (_: Exception) { JSONObject() }
@@ -54,8 +109,9 @@ object PcVoiceBridge {
         runCatching {
             val b64 = android.util.Base64.encodeToString(wavFile.readBytes(), android.util.Base64.NO_WRAP)
             val json = JSONObject().put("audio_base64", b64).put("ref_text", refText).toString().toRequestBody(JSON)
-            val req = Request.Builder().url(root(pcBaseUrl) + "/set_ref").post(json).build()
-            http.newCall(req).execute().use { r ->
+            val (cli, _) = clientFor(pcBaseUrl)
+            val req = Request.Builder().url(root(pcBaseUrl) + "/set_ref").post(json).header("Connection", "close").build()
+            cli.newCall(req).execute().use { r ->
                 val b = r.body?.string().orEmpty()
                 if (!r.isSuccessful) throw IllegalStateException("上传参考音失败 HTTP ${r.code}：$b")
                 b
@@ -66,8 +122,10 @@ object PcVoiceBridge {
     suspend fun tts(context: Context, pcBaseUrl: String, text: String, emotion: String, speed: Float): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val json = JSONObject().put("text", text).put("emotion", emotion).put("speed", speed.toDouble()).toString().toRequestBody(JSON)
-            val req = Request.Builder().url(root(pcBaseUrl) + "/tts").post(json).build()
-            http.newCall(req).execute().use { r ->
+            val req = Request.Builder().url(root(pcBaseUrl) + "/tts").post(json).header("Connection", "close").build()
+            withLanHttp(pcBaseUrl) { cli ->
+              runCatching {
+              cli.newCall(req).execute().use { r ->
                 if (!r.isSuccessful) {
                     val msg = r.body?.string().orEmpty()
                     throw IllegalStateException("电脑合成失败 HTTP ${r.code}：${msg.take(200)}")
@@ -77,6 +135,8 @@ object PcVoiceBridge {
                 val out = File(context.cacheDir, "voice_pc_${System.currentTimeMillis()}.wav")
                 out.writeBytes(bytes)
                 out
+              }
+              }
             }
         }
     }
@@ -86,8 +146,10 @@ object PcVoiceBridge {
         runCatching {
             val b64 = android.util.Base64.encodeToString(wavFile.readBytes(), android.util.Base64.NO_WRAP)
             val json = JSONObject().put("audio_base64", b64).put("pitch", pitchSemi.toDouble()).toString().toRequestBody(JSON)
-            val req = Request.Builder().url(root(pcBaseUrl) + "/sing").post(json).build()
-            http.newCall(req).execute().use { r ->
+            val req = Request.Builder().url(root(pcBaseUrl) + "/sing").post(json).header("Connection", "close").build()
+            withLanHttp(pcBaseUrl) { cli ->
+              runCatching {
+              cli.newCall(req).execute().use { r ->
                 val bytes = r.body?.bytes() ?: throw IllegalStateException("电脑返回空音频")
                 if (!r.isSuccessful) {
                     val msg = try { JSONObject(String(bytes)).optString("error") } catch (_: Exception) { String(bytes) }
@@ -97,6 +159,8 @@ object PcVoiceBridge {
                 val out = File(context.cacheDir, "sing_pc_${System.currentTimeMillis()}.wav")
                 out.writeBytes(bytes)
                 out
+              }
+              }
             }
         }
     }

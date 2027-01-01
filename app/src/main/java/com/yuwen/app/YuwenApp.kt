@@ -8,6 +8,7 @@ class YuwenApp : Application() {
         super.onCreate()
         preloadBundledOnnxRuntime(applicationInfo.nativeLibraryDir)
         com.yuwen.app.data.SettingsRepo.init(this)
+        com.yuwen.app.voice.PcVoiceBridge.init(this)
     }
 
     companion object {
