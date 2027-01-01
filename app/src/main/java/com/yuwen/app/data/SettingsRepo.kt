@@ -19,6 +19,7 @@ object SettingsRepo {
     val apiKey = mutableStateOf("")
     val characters = mutableStateOf<List<CharacterProfile>>(emptyList())
     val dataVersion = mutableIntStateOf(0)
+    val usageVersion = mutableIntStateOf(0)
     val incomingShares = mutableStateOf<List<IncomingShare>>(emptyList())
     val toastMessage = mutableStateOf<String?>(null)
     val targetCharForImport = mutableStateOf("")
@@ -65,7 +66,18 @@ object SettingsRepo {
             )
             sp.edit().putInt("cfg_schema", 7).putString(KEY_JSON, loaded.toJson().toString()).commit()
         }
+        if (sp.getInt("cfg_schema", 1) < 8) {
+            val q = PricingCatalog.quote(loaded.chatModel, loaded.baseUrl)
+            loaded = loaded.copy(
+                priceInPerM = q?.inPerM ?: loaded.priceInPerM.takeIf { loaded.priceCustom && it >= 0 } ?: 0.8,
+                priceOutPerM = q?.outPerM ?: loaded.priceOutPerM.takeIf { loaded.priceCustom && it >= 0 } ?: 2.8,
+                priceCustom = false,
+                ttsNumSteps = 8
+            )
+            sp.edit().putInt("cfg_schema", 8).putString(KEY_JSON, loaded.toJson().toString()).commit()
+        }
         settings.value = loaded
+        runCatching { db.backfillTokenLedgerOnce() }
         pendingPills.value = try {
             val po = org.json.JSONObject(sp.getString("pills_json", "{}") ?: "{}")
             po.keys().asSequence().associateWith { po.optString(it, "") }.filterValues { it.isNotBlank() }
@@ -172,7 +184,7 @@ object SettingsRepo {
     } catch (_: Exception) { null }
 
     fun recordVoiceConsent() {
-        updateSettings { it.copy(voiceWarningAccepted = true) }
+        updateSettings { it.copy(voiceWarningAccepted = true, voiceConsentVer = 2) }
     }
 
     fun nowMillis(): Long = System.currentTimeMillis()

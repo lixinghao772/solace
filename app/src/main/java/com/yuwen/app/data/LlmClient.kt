@@ -92,6 +92,7 @@ object LlmClient {
         for (attempt in 0 until attempts) {
             try {
                 val res = doChatOnce(settings, apiKey, turns, useLite, temperature, maxTokens, disableThinking)
+                recordLedger(settings, useLite, res)
                 return@withContext Result.success(res)
             } catch (e: Exception) {
                 lastErr = e
@@ -108,7 +109,7 @@ object LlmClient {
     /** 按厂商官方约束拼装请求体（Kimi K3 锁 temperature=1.0、DeepSeek/混元默认开思考需关闭等）。 */
     private fun buildRequestBody(
         settings: AppSettings, turns: List<LlmTurn>, model: String,
-        temperature: Double, maxTokens: Int, disableThinking: Boolean, stream: Boolean
+        temperature: Double, maxTokens: Int, disableThinking: Boolean, stream: Boolean, includeStreamUsage: Boolean = true
     ): okhttp3.RequestBody {
         val arr = JSONArray()
         for (t in turns) {
@@ -131,6 +132,7 @@ object LlmClient {
             .put("messages", arr)
             .put("max_tokens", if (model.startsWith("glm-5")) maxOf(maxTokens, 3072) else maxTokens)
             .put("stream", stream)
+        if (stream && includeStreamUsage) body.put("stream_options", JSONObject().put("include_usage", true))
 
         when {
             base.contains("aliyuncs.com") -> {
@@ -234,7 +236,16 @@ object LlmClient {
         var lastErr: Exception? = null
         for (attempt in 0 until 3) {
             try {
-                return@withContext Result.success(doChatStreamOnce(settings, apiKey, turns, useLite, temperature, maxTokens, disableThinking, onPartial))
+                val res = try {
+                    doChatStreamOnce(settings, apiKey, turns, useLite, temperature, maxTokens, disableThinking, true, onPartial)
+                } catch (e400: Exception) {
+                    if (e400.message.orEmpty().contains("400")) {
+                        // 个别平台不支持 stream_options，自动降级重试（不丢对话）
+                        doChatStreamOnce(settings, apiKey, turns, useLite, temperature, maxTokens, disableThinking, false, onPartial)
+                    } else throw e400
+                }
+                recordLedger(settings, useLite, res)
+                return@withContext Result.success(res)
             } catch (e: Exception) {
                 lastErr = e
                 val m = e.message.orEmpty()
@@ -248,11 +259,12 @@ object LlmClient {
     private suspend fun doChatStreamOnce(
         settings: AppSettings, apiKey: String, turns: List<LlmTurn>,
         useLite: Boolean, temperature: Double, maxTokens: Int, disableThinking: Boolean,
+        includeUsageOpt: Boolean = true,
         onPartial: suspend (String) -> Unit
     ): LlmResult {
         require(apiKey.isNotBlank()) { "还没有填写 API Key。请到「我的 → 模型接口」粘贴 Key 并测通。" }
         val model = (if (useLite && settings.liteModel.isNotBlank()) settings.liteModel else settings.chatModel).trim()
-        val bodyJson = buildRequestBody(settings, turns, model, temperature, maxTokens, disableThinking, stream = true)
+        val bodyJson = buildRequestBody(settings, turns, model, temperature, maxTokens, disableThinking, stream = true, includeStreamUsage = includeUsageOpt)
         val req = Request.Builder().url(normalizeBase(settings.baseUrl) + "/chat/completions")
             .header("Authorization", "Bearer ${apiKey.trim()}").header("Content-Type", "application/json").post(bodyJson).build()
         http.newCall(req).execute().use { resp ->
@@ -260,6 +272,8 @@ object LlmClient {
             if (!resp.isSuccessful) throw IllegalStateException(friendlyError(resp.code, body.string()))
             val sb = StringBuilder()
             var lastEmit = 0L
+            var spt = 0
+            var sct = 0
             val source = body.source()
             while (!source.exhausted()) {
                 val line = source.readUtf8Line() ?: break
@@ -269,6 +283,14 @@ object LlmClient {
                 if (payload.isEmpty()) continue
                 try {
                     val json = JSONObject(payload)
+                    // OpenAI 规范里最后一个 usage 块 choices 为空数组，必须先解析 usage 再跳过空 choices
+                    val u = json.optJSONObject("usage")
+                    if (u != null) {
+                        val p = u.optInt("prompt_tokens", 0)
+                        val c = u.optInt("completion_tokens", 0)
+                        if (p > 0) spt = p
+                        if (c > 0) sct = c
+                    }
                     val delta = json.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta") ?: continue
                     val piece = delta.optString("content", "")
                     if (piece.isNotEmpty()) {
@@ -281,9 +303,22 @@ object LlmClient {
             val full = sb.toString().trim()
             if (full.isBlank()) throw IllegalStateException("流式返回为空")
             onPartial(full)
-            val ep = estimateTokens(turns.joinToString("\n") { it.text })
-            val ec = estimateTokens(full)
+            val ep = if (spt > 0) spt else estimateTokens(turns.joinToString("\n") { it.text })
+            val ec = if (sct > 0) sct else estimateTokens(full)
             return LlmResult(full, ep, ec)
+        }
+    }
+
+    private fun recordLedger(settings: AppSettings, useLite: Boolean, r: LlmResult) {
+        runCatching {
+            val model = (if (useLite && settings.liteModel.isNotBlank()) settings.liteModel else settings.chatModel).trim()
+            SettingsRepo.db.insertTokenUsage(
+                model, if (useLite) "后台杂活" else "对话主模型",
+                r.promptTokens.toLong().coerceAtLeast(0), r.completionTokens.toLong().coerceAtLeast(0)
+            )
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                SettingsRepo.usageVersion.intValue++
+            }
         }
     }
 

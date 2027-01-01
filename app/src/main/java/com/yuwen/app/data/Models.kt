@@ -164,8 +164,9 @@ data class AppSettings(
     val baseUrl: String = PROVIDER_PRESETS[0].baseUrl,
     val chatModel: String = PROVIDER_PRESETS[0].chatModel,
     val liteModel: String = PROVIDER_PRESETS[0].liteModel,
-    val priceInPerM: Double = 0.0,   // 元 / 百万 Token，免费模型为 0
-    val priceOutPerM: Double = 0.0,
+    val priceInPerM: Double = 0.8,   // 元 / 百万 Token（默认自动按当前模型官方价填入）
+    val priceOutPerM: Double = 2.8,
+    val priceCustom: Boolean = false, // true = 用户手动自定义单价；false = 自动跟随模型官方价
     // 液态玻璃 & 纯色质感
     val glassStrength: Float = 0.88f,
     val glassBlur: Float = 28f,
@@ -194,6 +195,9 @@ data class AppSettings(
     val ttsSpeed: Float = 1.0f,
     val autoVoice: Int = 1,           // 0 不自动 1 偶尔 2 经常（用户也可在聊天页临时改）
     val voiceWarningAccepted: Boolean = false,
+    val voiceConsentVer: Int = 0,     // 2 = 已签署含禁止不知情克隆/商用免责的新版协议
+    val ttsNumSteps: Int = 8,         // ZipVoice 推理步数（8 步比 4 步明显更少金属电音）
+    val ttsPitchSemi: Float = 0.0f,   // 音调微调（半音，-4 ~ +4），用于校准克隆音调或唱歌调 key
     // 听歌
     val musicDuck: Boolean = true,
     // 拟真聊天手感与触发
@@ -224,7 +228,7 @@ data class AppSettings(
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("presetKind", presetKind); put("baseUrl", baseUrl); put("chatModel", chatModel); put("liteModel", liteModel)
-        put("priceInPerM", priceInPerM); put("priceOutPerM", priceOutPerM)
+        put("priceInPerM", priceInPerM); put("priceOutPerM", priceOutPerM); put("priceCustom", priceCustom)
         put("glassStrength", glassStrength.toDouble()); put("glassBlur", glassBlur.toDouble()); put("glassRefraction", glassRefraction.toDouble())
         put("glassTintAlpha", glassTintAlpha.toDouble()); put("glassChromatic", glassChromatic); put("glassDepth", glassDepth)
         put("glassCorner", glassCorner.toDouble()); put("themeIndex", themeIndex); put("paperGrain", paperGrain); put("onboardDone", onboardDone)
@@ -233,7 +237,8 @@ data class AppSettings(
         put("tokenSaver", tokenSaver); put("maxHistoryTurns", maxHistoryTurns); put("maxMemoriesInPrompt", maxMemoriesInPrompt)
         put("maxStyleExamples", maxStyleExamples); put("useLiteForChores", useLiteForChores)
         put("ttsPreferPc", ttsPreferPc); put("pcBaseUrl", pcBaseUrl); put("ttsSpeed", ttsSpeed.toDouble()); put("autoVoice", autoVoice)
-        put("voiceWarningAccepted", voiceWarningAccepted); put("musicDuck", musicDuck)
+        put("voiceWarningAccepted", voiceWarningAccepted); put("voiceConsentVer", voiceConsentVer)
+        put("ttsNumSteps", ttsNumSteps); put("ttsPitchSemi", ttsPitchSemi.toDouble()); put("musicDuck", musicDuck)
         put("shortBubble", shortBubble); put("bubbleTypingDelay", bubbleTypingDelay)
         put("cleanStageActions", cleanStageActions); put("innerThought", innerThought); put("memeEnabled", memeEnabled)
         put("timeReminderGapMin", timeReminderGapMin); put("summaryEnabled", summaryEnabled); put("summaryEveryMsgs", summaryEveryMsgs)
@@ -256,6 +261,7 @@ data class AppSettings(
                 liteModel = o.optString("liteModel", d.liteModel),
                 priceInPerM = o.optDouble("priceInPerM", d.priceInPerM),
                 priceOutPerM = o.optDouble("priceOutPerM", d.priceOutPerM),
+                priceCustom = o.optBoolean("priceCustom", d.priceCustom),
                 glassStrength = o.optDouble("glassStrength", d.glassStrength.toDouble()).toFloat(),
                 glassBlur = o.optDouble("glassBlur", d.glassBlur.toDouble()).toFloat(),
                 glassRefraction = o.optDouble("glassRefraction", d.glassRefraction.toDouble()).toFloat(),
@@ -281,6 +287,9 @@ data class AppSettings(
                 ttsSpeed = o.optDouble("ttsSpeed", d.ttsSpeed.toDouble()).toFloat(),
                 autoVoice = o.optInt("autoVoice", d.autoVoice),
                 voiceWarningAccepted = o.optBoolean("voiceWarningAccepted", d.voiceWarningAccepted),
+                voiceConsentVer = o.optInt("voiceConsentVer", d.voiceConsentVer),
+                ttsNumSteps = o.optInt("ttsNumSteps", d.ttsNumSteps),
+                ttsPitchSemi = o.optDouble("ttsPitchSemi", d.ttsPitchSemi.toDouble()).toFloat(),
                 musicDuck = o.optBoolean("musicDuck", d.musicDuck),
                 shortBubble = o.optBoolean("shortBubble", d.shortBubble),
                 bubbleTypingDelay = o.optBoolean("bubbleTypingDelay", d.bubbleTypingDelay),

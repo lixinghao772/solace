@@ -29,7 +29,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.util.concurrent.TimeUnit
 
-data class PcHealth(val ok: Boolean, val backend: String, val refLoaded: Boolean, val device: String, val raw: String)
+data class PcHealth(val ok: Boolean, val backend: String, val refLoaded: Boolean, val device: String, val raw: String, val singReady: Boolean = false)
 
 object PcVoiceBridge {
     private val http = OkHttpClient.Builder()
@@ -45,7 +45,7 @@ object PcVoiceBridge {
                 val body = r.body?.string().orEmpty()
                 if (!r.isSuccessful) throw IllegalStateException("电脑语音服务返回 HTTP ${r.code}（请确认 voice_server.py 已启动）")
                 val o = try { JSONObject(body) } catch (_: Exception) { JSONObject() }
-                PcHealth(true, o.optString("backend", "未知"), o.optBoolean("ref_loaded", false), o.optString("device", ""), body)
+                PcHealth(true, o.optString("backend", "未知"), o.optBoolean("ref_loaded", false), o.optString("device", ""), body, o.optBoolean("sing_ready", false))
             }
         }
     }
@@ -75,6 +75,26 @@ object PcVoiceBridge {
                 val bytes = r.body?.bytes() ?: throw IllegalStateException("电脑返回空音频")
                 require(bytes.size > 44) { "电脑返回的音频太短，可能合成失败" }
                 val out = File(context.cacheDir, "voice_pc_${System.currentTimeMillis()}.wav")
+                out.writeBytes(bytes)
+                out
+            }
+        }
+    }
+
+    /** 电脑显卡 AI 翻唱：上传歌曲/人声干声音频到电脑 voice_server.py 的 /sing 接口换音色。 */
+    suspend fun sing(context: Context, pcBaseUrl: String, wavFile: File, pitchSemi: Float): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val b64 = android.util.Base64.encodeToString(wavFile.readBytes(), android.util.Base64.NO_WRAP)
+            val json = JSONObject().put("audio_base64", b64).put("pitch", pitchSemi.toDouble()).toString().toRequestBody(JSON)
+            val req = Request.Builder().url(root(pcBaseUrl) + "/sing").post(json).build()
+            http.newCall(req).execute().use { r ->
+                val bytes = r.body?.bytes() ?: throw IllegalStateException("电脑返回空音频")
+                if (!r.isSuccessful) {
+                    val msg = try { JSONObject(String(bytes)).optString("error") } catch (_: Exception) { String(bytes) }
+                    throw IllegalStateException(msg.take(300).ifBlank { "电脑翻唱失败 HTTP ${r.code}" })
+                }
+                require(bytes.size > 44) { "电脑返回的翻唱音频无效" }
+                val out = File(context.cacheDir, "sing_pc_${System.currentTimeMillis()}.wav")
                 out.writeBytes(bytes)
                 out
             }
@@ -152,7 +172,7 @@ object ZipVoiceLocal {
             debug = false,
             provider = provider
         ),
-        maxNumSentences = 1
+        maxNumSentences = 4
     )
 
     private fun createForProvider(dir: File, espeakDir: File, wantProvider: String, threads: Int): Pair<OfflineTts, String> {
@@ -384,14 +404,17 @@ object ZipVoiceLocal {
     }
 
     private fun runGen(tts: OfflineTts, cleanText: String, refPcm: FloatArray, refSampleRate: Int, refText: String, speed: Float, ctx: Context): File {
+        val steps = SettingsRepo.settings.value.ttsNumSteps.coerceIn(4, 16)
         val g = GenerationConfig(
-            silenceScale = 0.2f, speed = speed.coerceIn(0.6f, 1.6f),
-            referenceAudio = refPcm, referenceSampleRate = refSampleRate, referenceText = refText, numSteps = 4
+            silenceScale = 0.3f, speed = speed.coerceIn(0.6f, 1.6f),
+            referenceAudio = refPcm, referenceSampleRate = refSampleRate, referenceText = refText, numSteps = steps,
+            extra = mapOf("min_char_in_sentence" to "20")
         )
         val audio = tts.generateWithConfig(cleanText, g)
         if (audio.samples.isEmpty()) throw IllegalStateException("本地模型返回空音频")
+        val polished = WavUtil.polishOutput(audio.samples)
         val out = File(ctx.cacheDir, "voice_local_${System.currentTimeMillis()}_${(100..999).random()}.wav")
-        WavUtil.writeWav16(out, audio.samples, audio.sampleRate)
+        WavUtil.writeWav16(out, polished, audio.sampleRate)
         return out
     }
 
@@ -430,7 +453,7 @@ object ZipVoiceLocal {
                 inst = created
                 val initMs = System.currentTimeMillis() - t0
                 val t1 = System.currentTimeMillis()
-                val g = GenerationConfig(silenceScale = 0.2f, speed = speed.coerceIn(0.6f, 1.6f), referenceAudio = refPcm, referenceSampleRate = refSampleRate, referenceText = refText, numSteps = 4)
+                val g = GenerationConfig(silenceScale = 0.2f, speed = speed.coerceIn(0.6f, 1.6f), referenceAudio = refPcm, referenceSampleRate = refSampleRate, referenceText = refText, numSteps = SettingsRepo.settings.value.ttsNumSteps.coerceIn(4, 16))
                 val audio = created.generateWithConfig(clean, g)
                 val genMs = System.currentTimeMillis() - t1
                 val sec = if (audio.sampleRate > 0) audio.samples.size.toFloat() / audio.sampleRate else 0f
@@ -472,7 +495,7 @@ object VoicePlayer {
         main.post { listeners.forEach { it(p) } }
     }
 
-    fun play(file: File) {
+    fun play(file: File, pitchSemi: Float = SettingsRepo.settings.value.ttsPitchSemi) {
         try { player?.stop() } catch (_: Exception) {}
         try { player?.release() } catch (_: Exception) {}
         val mp = MediaPlayer()
@@ -480,7 +503,13 @@ object VoicePlayer {
         currentPath = file.absolutePath
         mp.setDataSource(file.absolutePath)
         mp.setOnCompletionListener { notifyState(null); onComplete?.invoke() }
-        mp.setOnPreparedListener { it.start(); notifyState(file.absolutePath) }
+        mp.setOnPreparedListener {
+            try {
+                val factor = Math.pow(2.0, pitchSemi.coerceIn(-12f, 12f) / 12.0).toFloat()
+                it.playbackParams = it.playbackParams.setPitch(factor)
+            } catch (_: Exception) {}
+            it.start(); notifyState(file.absolutePath)
+        }
         mp.prepareAsync()
     }
 

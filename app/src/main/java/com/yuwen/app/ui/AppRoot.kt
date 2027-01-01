@@ -111,7 +111,7 @@ fun AppRoot() {
 
 
         Box(modifier = Modifier.fillMaxSize().background(if (showSplash) Color.White else palette.canvas)) {
-            if (!showSplash) {
+            run {
             // Layer A：全局壁纸/柔光底纹，供页面卡片折射采样
             Box(modifier = Modifier.fillMaxSize().layerBackdrop(bgBackdrop)) {
                 AmbientBackground(settings = s, p = palette)
@@ -162,6 +162,7 @@ fun AppRoot() {
                                         "autoreply" -> AutoReplyScreen(onBack = { Nav.back() })
                                         "watch" -> WatchScreen(onBack = { Nav.back() })
                                         "pcguide" -> PcGuideScreen(onBack = { Nav.back() })
+                                        "splash_preview" -> SplashPreviewScreen(onBack = { Nav.back() })
                                         "stickers" -> StickerScreen(onBack = { Nav.back() })
                                         "world_book" -> WorldBookScreen(charId = route.arg, onBack = { Nav.back() })
                                         "diary" -> DiaryScreen(charId = route.arg, onBack = { Nav.back() })

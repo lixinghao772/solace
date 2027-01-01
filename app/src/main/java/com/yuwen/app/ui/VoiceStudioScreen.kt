@@ -1,11 +1,16 @@
 package com.yuwen.app.ui
 
 import android.Manifest
+import android.content.ContentValues
+import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -17,13 +22,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.yuwen.app.data.CharacterProfile
 import com.yuwen.app.data.SettingsRepo
 import com.yuwen.app.voice.PcVoiceBridge
 import com.yuwen.app.voice.VoicePlayer
@@ -36,35 +41,40 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 
+/** 24kHz 高清录音会话（比旧版 16kHz 保留更多高频细节，减少克隆电音与发闷）。 */
 private class VoiceRecordSession {
     private var record: AudioRecord? = null
     private var thread: Thread? = null
     private val buffer = ByteArrayOutputStream()
+    private var srUsed = 24000
     @Volatile private var running = false
 
     fun start(): Boolean {
-        return try {
-            val minBytes = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            val rec = AudioRecord(MediaRecorder.AudioSource.MIC, 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBytes, 16384))
-            if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); return false }
-            rec.startRecording()
-            buffer.reset()
-            record = rec
-            running = true
-            thread = Thread {
-                val chunk = ByteArray(4096)
-                while (running) {
-                    val n = rec.read(chunk, 0, chunk.size)
-                    if (n > 0) synchronized(buffer) { buffer.write(chunk, 0, n) }
-                }
-            }.apply { isDaemon = true; start() }
-            true
-        } catch (_: Exception) {
-            false
+        for (sr in intArrayOf(24000, 16000)) {
+            try {
+                val minBytes = AudioRecord.getMinBufferSize(sr, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                if (minBytes <= 0) continue
+                val rec = AudioRecord(MediaRecorder.AudioSource.MIC, sr, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBytes * 2, 16384))
+                if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); continue }
+                rec.startRecording()
+                srUsed = sr
+                buffer.reset()
+                record = rec
+                running = true
+                thread = Thread {
+                    val chunk = ByteArray(4096)
+                    while (running) {
+                        val n = rec.read(chunk, 0, chunk.size)
+                        if (n > 0) synchronized(buffer) { buffer.write(chunk, 0, n) }
+                    }
+                }.apply { isDaemon = true; start() }
+                return true
+            } catch (_: Exception) {}
         }
+        return false
     }
 
-    fun stop(target: File): Int {
+    fun stop(target: File): Float {
         running = false
         try { thread?.join(1000) } catch (_: Exception) {}
         try { record?.stop(); record?.release() } catch (_: Exception) {}
@@ -77,455 +87,584 @@ private class VoiceRecordSession {
             val hi = raw[i * 2 + 1].toInt()
             floats[i] = ((hi shl 8 or lo).toShort()).toFloat() / 32768f
         }
-        WavUtil.writeWav16(target, floats, 16000)
-        return count / 16000
+        val (clean, outSr) = WavUtil.prepareRefAudio(floats, srUsed)
+        WavUtil.writeWav16(target, clean, outSr)
+        return clean.size.toFloat() / outSr.coerceAtLeast(1)
     }
+}
+
+fun saveVoiceServerScript(ctx: Context): Boolean {
+    return try {
+        val bytes = ctx.assets.open("voice_server.py").use { it.readBytes() }
+        val resolver = ctx.contentResolver
+        if (Build.VERSION.SDK_INT >= 29) {
+            val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            val existing = resolver.query(
+                collection, arrayOf(MediaStore.Downloads._ID),
+                "${MediaStore.Downloads.DISPLAY_NAME}=?", arrayOf("voice_server.py"), null
+            )?.use { c -> if (c.moveToFirst()) android.content.ContentUris.withAppendedId(collection, c.getLong(0)) else null }
+            if (existing != null) {
+                resolver.openOutputStream(existing, "wt")?.use { it.write(bytes) } ?: return false
+            } else {
+                val cv = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, "voice_server.py")
+                    put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                }
+                val uri = resolver.insert(collection, cv) ?: return false
+                resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return false
+            }
+            true
+        } else {
+            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            dir.mkdirs()
+            File(dir, "voice_server.py").writeBytes(bytes)
+            true
+        }
+    } catch (_: Exception) { false }
 }
 
 @Composable
 fun VoiceStudioScreen(charId: String, onBack: () -> Unit) {
     val p = LocalPalette.current
     val ctx = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val s = SettingsRepo.settings.value
     SettingsRepo.dataVersion.intValue
-    val c = SettingsRepo.characters.value.firstOrNull { it.id == charId } ?: SettingsRepo.db.getCharacter(charId)
-    LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) { runCatching { com.yuwen.app.voice.ZipVoiceLocal.ensureEspeakData(ctx) } }
-    }
-    if (c == null) {
-        LaunchedEffect(Unit) { onBack() }
+    val allChars = SettingsRepo.characters.value
+    LaunchedEffect(Unit) { SettingsRepo.refreshCharacters() }
+
+    if (!s.voiceWarningAccepted || s.voiceConsentVer < 2) {
+        VoiceWarningGate(onPass = { SettingsRepo.recordVoiceConsent() }, onCancel = onBack)
         return
     }
 
-    if (!s.voiceWarningAccepted) {
-        VoiceWarningGate(onPass = { SettingsRepo.recordVoiceConsent() })
-        return
-    }
+    val initialId = charId.takeIf { id -> id.isNotBlank() && allChars.any { it.id == id } }
+        ?: allChars.firstOrNull()?.id.orEmpty()
+    var activeCharId by remember { mutableStateOf(initialId) }
 
-    var tab by remember { mutableIntStateOf(if (c.usePcVoice) 0 else 1) }
-    var pcUrl by remember { mutableStateOf(s.pcBaseUrl) }
-    var pcHealthMsg by remember { mutableStateOf("") }
-    var pcChecking by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var statusMsg by remember { mutableStateOf("") }
-
-    var refText by remember(c.id) { mutableStateOf(c.refText) }
-    var refPath by remember(c.id) { mutableStateOf(c.refAudioPath) }
-    var testSentence by remember { mutableStateOf("今天辛苦啦，早点休息，别老熬夜。") }
-
-    var modelReady by remember { mutableStateOf(ZipVoiceLocal.status(ctx).first) }
-    var modelStatusText by remember { mutableStateOf(ZipVoiceLocal.status(ctx).third) }
-    var modelProgress by remember { mutableFloatStateOf(0f) }
-    var mirrorPrefix by remember { mutableStateOf("") }
-    var modelBusy by remember { mutableStateOf(false) }
-
-    var recording by remember { mutableStateOf(false) }
-    var recordSec by remember { mutableIntStateOf(0) }
-    val recorder = remember { VoiceRecordSession() }
-
-    val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) {
-            val f = File(ctx.filesDir, "ref_audio/rec_${System.currentTimeMillis()}.wav")
-            if (recorder.start()) {
-                recording = true; recordSec = 0
-            } else statusMsg = "麦克风启动失败"
-        } else {
-            statusMsg = "没有麦克风权限，无法现场录音（也可改用「从文件选音频」）"
-        }
-    }
-
-    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        uri?.let {
-            scope.launch {
-                busy = true
-                statusMsg = "正在解码所选音频为标准 WAV…"
-                val res = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val (pcm, sr) = WavUtil.decodeAnyAudio(ctx, it)
-                        val out = File(ctx.filesDir, "ref_audio/import_${System.currentTimeMillis()}.wav")
-                        WavUtil.writeWav16(out, pcm, sr)
-                        Pair(out.absolutePath, pcm.size.toFloat() / sr.coerceAtLeast(1))
-                    }
-                }
-                busy = false
-                res.onSuccess { (savedPath, sec) ->
-                    refPath = savedPath
-                    statusMsg = "参考音频已导入（${"%.1f".format(sec)} 秒）。请填写这段音频里说的原话，再保存。"
-                }.onFailure { e ->
-                    statusMsg = "导入失败：${e.message}"
-                }
-            }
-        }
-    }
-
-    val treeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
-        uri?.let {
-            modelBusy = true; modelStatusText = "正在复制模型文件…"; modelProgress = 0.1f
-            scope.launch {
-                val r = runCatching {
-                    ZipVoiceLocal.importFromTree(ctx, it) { msg, pr ->
-                        modelStatusText = msg; modelProgress = pr
-                    }
-                }
-                modelBusy = false
-                modelReady = ZipVoiceLocal.status(ctx).first
-                modelStatusText = if (r.isSuccess) "本地克隆模型已就绪（含声码器）" else (r.exceptionOrNull()?.message ?: "导入失败")
-            }
-        }
-    }
-
-    val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        uri?.let {
-            modelBusy = true; modelStatusText = "正在读取 zip…"; modelProgress = 0.05f
-            scope.launch {
-                try {
-                    ZipVoiceLocal.importFromZip(ctx, it) { msg, pr -> modelStatusText = msg; modelProgress = pr }
-                    modelStatusText = "手机本地克隆模型已就绪"
-                } catch (e: Exception) {
-                    modelStatusText = "导入失败：${e.message}"
-                } finally {
-                    modelBusy = false
-                    modelReady = ZipVoiceLocal.status(ctx).first
-                }
-            }
-        }
-    }
-
-    ScreenScaffold(title = "声音与音色", onBack = onBack) {
-        InfoBanner("红线提醒：严禁在对方不知情的情况下克隆他人声音。每次新建或替换声线，都必须再次确认授权。", warning = true)
-
-        GlassSurface {
-            Column {
-                ToggleRow(
-                    title = "允许「${c.name}」发语音条",
-                    subtitle = "开启后模型会根据聊天页的频率设置决定发文字还是语音",
-                    checked = c.voiceEnabled,
-                    onChange = { on ->
-                        if (on) SettingsRepo.saveCharacter(c.copy(voiceEnabled = true, voiceConsentAt = System.currentTimeMillis(), usePcVoice = tab == 0))
-                        else SettingsRepo.saveCharacter(c.copy(voiceEnabled = false))
-                    }
-                )
-                GlassSlider("语速调节", s.ttsSpeed, 0.7f..1.4f, { v -> SettingsRepo.updateSettings { it.copy(ttsSpeed = v) } }, "${"%.2f".format(s.ttsSpeed)}x")
-                Text("聊天页输入框右侧图标可切换自动语音频率：关闭 / 偶尔 / 优先。", fontSize = 11.sp, color = p.faint)
-            }
+    ScreenScaffold(title = "声音克隆与唱歌", onBack = onBack) {
+        if (allChars.isEmpty()) {
+            InfoBanner("还没有角色。声音需要绑定到一个角色上，请先建一个角色再来录声线。", warning = false)
+            SolidButton("去角色页新建角色", onClick = { Nav.tab("tab_roles") }, small = true)
+            return@ScreenScaffold
         }
 
-        YuwenSegmented(
-            options = listOf("电脑 GPU 声线", "手机本地克隆"),
-            selected = tab,
-            onSelect = { tab = it }
-        )
-
-        if (tab == 0) {
-            SectionHeader("PC · GPU Bridge", "电脑本地跑 GPT-SoVITS，零第三方语音 API", "可导入清洗后的微信语音或授权录音；电脑离线时自动降级")
-            GlassSurface {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    YuwenTextField(pcUrl, { pcUrl = it }, label = "电脑语音服务地址（IP:端口）", placeholder = "http://192.168.1.23:8765", singleLine = true)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SolidButton("保存地址", onClick = {
-                            SettingsRepo.updateSettings { it.copy(pcBaseUrl = pcUrl.trim()) }
-                            SettingsRepo.toastMessage.value = "地址已保存"
-                        }, small = true, accent = false)
-                        SolidButton(if (pcChecking) "连接中…" else "测试电脑连接", onClick = {
-                            scope.launch {
-                                pcChecking = true
-                                SettingsRepo.updateSettings { it.copy(pcBaseUrl = pcUrl.trim()) }
-                                val r = PcVoiceBridge.health(pcUrl.trim())
-                                r.onSuccess { h ->
-                                    pcHealthMsg = "✓ 已连上电脑（后端：${h.backend} · 设备：${h.device} · 默认参考音：${if (h.refLoaded) "已加载" else "待上传"}）"
-                                }.onFailure { e ->
-                                    pcHealthMsg = "× 连不上：${e.message}\n请确认电脑 voice_server.py 已启动、Windows 防火墙放行 8765、手机与电脑在同一 Wi-Fi。"
-                                }
-                                pcChecking = false
-                            }
-                        }, small = true, enabled = !pcChecking)
-                    }
-                    if (pcHealthMsg.isNotBlank()) InfoBanner(pcHealthMsg, warning = !pcHealthMsg.startsWith("✓"))
-                    SolidButton("查看电脑端一步步安装引导", onClick = { Nav.go("pcguide") }, small = true, accent = false)
-                }
-            }
-        } else {
-            SectionHeader("手机本地克隆", "声线只需录入一次，保存在手机本地，之后离线直接用这个音色说话，不用重复录音或上传")
-            Text("模型与发音词典内置在本地，断网也能合成。骁龙 8 Gen3 实测 CPU 6 线程合成速度已快于实时。", fontSize = 12.sp, color = p.sub, lineHeight = 18.sp)
-            GlassSurface {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (modelReady) "✓ 本地克隆模型已就绪" else modelStatusText, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (modelReady) p.accent else p.ink)
-                    if (modelBusy) LinearProgressIndicator(progress = { modelProgress }, modifier = Modifier.fillMaxWidth(), color = p.accent)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        SolidButton(if (modelBusy) "处理中…" else "国内镜像下载（推荐）", onClick = {
-                            if (modelBusy) return@SolidButton
-                            modelBusy = true; modelProgress = 0f; modelStatusText = "开始从 hf-mirror 下载…"
-                            scope.launch {
-                                try {
-                                    ZipVoiceLocal.downloadModelHfZip(ctx, mirror = true) { msg, pr ->
-                                        modelStatusText = msg; modelProgress = pr
-                                    }
-                                    modelStatusText = "手机本地克隆模型已就绪"
-                                } catch (e: Exception) {
-                                    modelStatusText = "下载失败：${e.message}（可重试，或改用本地 zip 导入）"
-                                } finally {
-                                    modelBusy = false
-                                    modelReady = ZipVoiceLocal.status(ctx).first
-                                }
-                            }
-                        }, modifier = Modifier.weight(1f), small = true, enabled = !modelBusy)
-                        SolidButton("导入本地 zip", onClick = { zipPicker.launch("*/*") }, modifier = Modifier.weight(1f), small = true, accent = false, enabled = !modelBusy)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        SolidButton("选已解压文件夹", onClick = { treeLauncher.launch(null) }, modifier = Modifier.weight(1f), small = true, accent = false, enabled = !modelBusy)
-                        SolidButton(if (modelBusy) "处理中…" else "GitHub 原包备用", onClick = {
-                            if (modelBusy) return@SolidButton
-                            modelBusy = true; modelProgress = 0f; modelStatusText = "开始从 GitHub 下载（较慢）…"
-                            scope.launch {
-                                try {
-                                    ZipVoiceLocal.downloadModel(ctx, mirrorPrefix) { msg, pr -> modelStatusText = msg; modelProgress = pr }
-                                    modelStatusText = "手机本地克隆模型已就绪"
-                                } catch (e: Exception) {
-                                    modelStatusText = "下载失败：${e.message}（GitHub 国内较慢，建议改用国内镜像下载）"
-                                } finally {
-                                    modelBusy = false
-                                    modelReady = ZipVoiceLocal.status(ctx).first
-                                }
-                            }
-                        }, modifier = Modifier.weight(1f), small = true, accent = false, enabled = !modelBusy)
-                    }
-                    Text("推荐「国内镜像下载」：自动拉取 int8 模型与声码器整包并解压（约 180 MB）。手动导入选包含 5 个核心文件的平铺 .zip 或已解压文件夹。", fontSize = 11.sp, color = p.sub, lineHeight = 16.sp)
-
-                    Divider(color = p.hairline, modifier = Modifier.padding(vertical = 4.dp))
-                    Text("推理后端", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = p.ink)
-                    YuwenSegmented(
-                        options = listOf("CPU 推理", "NNAPI（未启用）"),
-                        selected = if (s.localTtsProvider == "cpu") 0 else 1,
-                        onSelect = { idx -> SettingsRepo.updateSettings { it.copy(localTtsProvider = if (idx == 0) "cpu" else "nnapi") } }
-                    )
-                    GlassSlider("CPU 线程数（推荐 6）", s.localTtsThreads.toFloat(), 2f..8f, { v -> SettingsRepo.updateSettings { it.copy(localTtsThreads = v.toInt()) } }, "${s.localTtsThreads} 线程")
-                    Text("当前模型包的 NNAPI 在编译期被关闭（自动回落 CPU）。8 线程会因小核争抢变慢，建议保持 6 线程。", fontSize = 11.5.sp, color = p.sub, lineHeight = 17.sp)
-
-                    var benchBusy by remember { mutableStateOf(false) }
-                    var benchText by remember { mutableStateOf("") }
-                    SolidButton(
-                        text = if (benchBusy) "正在测速，请稍候…" else "一键测速（CPU 线程 4 / 6 / 8）",
-                        onClick = {
-                            if (benchBusy) return@SolidButton
-                            if (!modelReady) { statusMsg = "请先下载或导入本地克隆模型再测速"; return@SolidButton }
-                            if (refPath.isBlank() || !File(refPath).exists() || refText.trim().length < 4) {
-                                statusMsg = "请先导入或录制参考音频，并填好原话后再测速"
-                                return@SolidButton
-                            }
-                            benchBusy = true; benchText = "正在准备发音词典与参考音…"
-                            scope.launch {
-                                val out = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        ZipVoiceLocal.ensureEspeakData(ctx)
-                                        val (pcm, sr) = try { WavUtil.readWavFile(File(refPath)) } catch (_: Exception) { WavUtil.decodeAnyAudioFile(File(refPath)) }
-                                        val r4 = ZipVoiceLocal.benchmark(ctx, "cpu", 4, testSentence.ifBlank { "今天辛苦啦，早点休息。" }, pcm, sr, refText.trim(), s.ttsSpeed)
-                                        val r6 = ZipVoiceLocal.benchmark(ctx, "cpu", 6, testSentence.ifBlank { "今天辛苦啦，早点休息。" }, pcm, sr, refText.trim(), s.ttsSpeed)
-                                        val r8 = ZipVoiceLocal.benchmark(ctx, "cpu", 8, testSentence.ifBlank { "今天辛苦啦，早点休息。" }, pcm, sr, refText.trim(), s.ttsSpeed)
-                                        Triple(r4, r6, r8)
-                                    }
-                                }
-                                benchBusy = false
-                                out.onSuccess { (a, b, c) ->
-                                    fun fmt(r: ZipVoiceLocal.BenchResult): String =
-                                        if (!r.ok) "失败：${r.error.take(100)}" else "加载 ${r.initMs} ms · 合成 ${r.genMs} ms · 音频 ${"%.1f".format(r.audioSec)}s · RTF ${"%.2f".format(r.genMs / 1000f / r.audioSec.coerceAtLeast(0.1f))}"
-                                    benchText = "4 线程：${fmt(a)}\n\n6 线程：${fmt(b)}\n\n8 线程：${fmt(c)}\n\n（RTF < 1 表示合成比播放快）"
-                                }.onFailure { e ->
-                                    benchText = "测速失败：${e.message}"
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        small = true, accent = false, enabled = !benchBusy
-                    )
-                    if (benchText.isNotBlank()) {
-                        Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.canvas).padding(10.dp)) {
-                            Text(benchText, fontSize = 12.sp, color = p.ink, lineHeight = 18.sp)
-                        }
-                    }
-                }
-            }
+        if (allChars.size > 1) {
+            SectionHeader("", "为哪位角色配置声线")
+            FlowRowChipsSimple(allChars.map { it.id to it.name }, activeCharId) { activeCharId = it }
         }
 
-        SectionHeader("", "参考声线样本", "安静无杂音的 5～20 秒录音效果最好")
-        GlassSurface {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("推荐本人现场录 5～20 秒安静自然的话；也可导入已获授权的音频（清洗后的微信语音请去掉旁人插话和 BGM）。无论哪种，都必须一字不差填写这段录音里说的原话。", fontSize = 12.5.sp, color = p.sub, lineHeight = 19.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    if (!recording) {
-                        SolidButton("麦克风录参考音", onClick = {
-                            val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                            if (!granted) micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            else {
-                                val f = File(ctx.filesDir, "ref_audio/rec_${System.currentTimeMillis()}.wav")
-                                if (recorder.start()) {
-                                    recording = true; recordSec = 0
-                                    scope.launch { while (recording) { delay(1000); recordSec++ } }
-                                } else statusMsg = "麦克风启动失败，请检查是否被其他应用占用"
-                            }
-                        }, small = true, modifier = Modifier.weight(1f))
-                    } else {
-                        SolidButton("停止录音（已 ${recordSec}s）", onClick = {
-                            val target = File(ctx.filesDir, "ref_audio/rec_${System.currentTimeMillis()}.wav")
-                            val sec = try { recorder.stop(target) } catch (_: Exception) { 0 }
-                            recording = false
-                            if (sec >= 1) {
-                                refPath = target.absolutePath
-                                statusMsg = "已录制约 $sec 秒参考音，请填写这段录音的原文后保存。"
-                            } else statusMsg = "录音时间太短，请至少录满 5 秒"
-                        }, small = true, modifier = Modifier.weight(1f))
-                    }
-                    SolidButton("从文件选音频", onClick = { audioPicker.launch("audio/*") }, small = true, accent = false, modifier = Modifier.weight(1f))
-                }
-                if (refPath.isNotBlank()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("已选样本：${File(refPath).name}", fontSize = 11.sp, color = p.sub, modifier = Modifier.weight(1f))
-                        Text("试听原声", fontSize = 11.5.sp, color = p.accent, modifier = Modifier.clickable { VoicePlayer.play(File(refPath)) })
-                    }
-                }
-                YuwenTextField(refText, { refText = it }, label = "这段参考音频里说的原话（一字不差）", placeholder = "例：那还是三十六年前，一九八七年。", minLines = 2)
+        val currentChar = allChars.firstOrNull { it.id == activeCharId } ?: allChars.first()
 
-                if (tab == 0) {
-                    SolidButton(
-                        text = if (busy) "正在上传到电脑…" else "保存并上传到电脑声卡",
-                        onClick = {
-                            val srcFile = java.io.File(refPath)
-                            if (refPath.isBlank() || !srcFile.exists()) {
-                                statusMsg = "请先录一段参考音或选择音频文件"
-                                return@SolidButton
-                            }
-                            if (refText.trim().length < 4) {
-                                statusMsg = "请把参考音频的原话填完整（至少 4 个字）"
-                                return@SolidButton
-                            }
-                            busy = true
-                            statusMsg = "正在统一转成标准 WAV 并上传电脑…"
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        val pair = try {
-                                            WavUtil.readWavFile(srcFile)
-                                        } catch (e: Exception) {
-                                            WavUtil.decodeAnyAudioFile(srcFile)
-                                        }
-                                        val pcm = pair.first
-                                        val rate = pair.second
-                                        val tmpWav = java.io.File(ctx.cacheDir, "upload_" + System.currentTimeMillis() + ".wav")
-                                        WavUtil.writeWav16(tmpWav, pcm, rate)
-                                        PcVoiceBridge.uploadRef(pcUrl.trim(), tmpWav, refText.trim()).getOrThrow()
-                                        val keepDir = java.io.File(ctx.filesDir, "ref_audio")
-                                        keepDir.mkdirs()
-                                        val keepFile = java.io.File(keepDir, "ref_" + c.id + ".wav")
-                                        tmpWav.copyTo(keepFile, overwrite = true)
-                                        keepFile.absolutePath
-                                    }
-                                }
-                                busy = false
-                                result.onSuccess { savedPath ->
-                                    refPath = savedPath
-                                    SettingsRepo.updateSettings { it.copy(pcBaseUrl = pcUrl.trim()) }
-                                    SettingsRepo.saveCharacter(c.copy(refAudioPath = savedPath, refText = refText.trim(), voiceEnabled = true, voiceConsentAt = System.currentTimeMillis(), usePcVoice = true))
-                                    statusMsg = "✓ 参考音已上传电脑并保存。点下方「合成并播放」试听效果。"
-                                }.onFailure { e ->
-                                    statusMsg = "上传失败：" + (e.message ?: "") + "\n可以切到「手机本地克隆模型」标签保存到本机使用。"
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !busy
-                    )
-                } else {
-                    SolidButton(
-                        text = "保存到手机本地并启用克隆",
-                        onClick = {
-                            if (!modelReady) {
-                                statusMsg = "手机本地模型还没就绪，请先在线下载或导入"
-                                return@SolidButton
-                            }
-                            val srcFile = java.io.File(refPath)
-                            if (refPath.isBlank() || !srcFile.exists()) {
-                                statusMsg = "请先录参考音或选择音频文件"
-                                return@SolidButton
-                            }
-                            if (refText.trim().length < 4) {
-                                statusMsg = "请填写参考音频的准确原话（至少 4 个字）"
-                                return@SolidButton
-                            }
-                            busy = true
-                            statusMsg = "正在转换标准 WAV 并保存…"
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        val (pcm, sr) = try { WavUtil.readWavFile(srcFile) } catch (_: Exception) { WavUtil.decodeAnyAudioFile(srcFile) }
-                                        val keepDir = java.io.File(ctx.filesDir, "ref_audio")
-                                        keepDir.mkdirs()
-                                        val keepFile = java.io.File(keepDir, "ref_${c.id}_local.wav")
-                                        WavUtil.writeWav16(keepFile, pcm, sr)
-                                        keepFile.absolutePath
-                                    }
-                                }
-                                busy = false
-                                result.onSuccess { savedPath ->
-                                    refPath = savedPath
-                                    SettingsRepo.saveCharacter(
-                                        c.copy(
-                                            refAudioPath = savedPath,
-                                            refText = refText.trim(),
-                                            voiceEnabled = true,
-                                            voiceConsentAt = System.currentTimeMillis(),
-                                            usePcVoice = false
-                                        )
-                                    )
-                                    statusMsg = "✓ 声线已存入手机本地，之后直接用这个音色说话即可（仅换声线时需重新录入）"
-                                }.onFailure { e -> statusMsg = "音频转换失败：${e.message}" }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (statusMsg.isNotBlank()) {
-                    Text(statusMsg, fontSize = 12.sp, color = if (statusMsg.startsWith("✓")) p.ink else p.accent, lineHeight = 18.sp)
-                }
+        key(currentChar.id) {
+            var tab by remember { mutableIntStateOf(if (currentChar.usePcVoice) 0 else 1) }
+            var tutTab by remember { mutableIntStateOf(0) }
+            var pcUrl by remember { mutableStateOf(s.pcBaseUrl) }
+            var pcHealthMsg by remember { mutableStateOf("") }
+            var pcChecking by remember { mutableStateOf(false) }
+            var singReady by remember { mutableStateOf<Boolean?>(null) }
+            var busy by remember { mutableStateOf(false) }
+            var statusMsg by remember { mutableStateOf("") }
+
+            var refText by remember { mutableStateOf(currentChar.refText) }
+            var refPath by remember { mutableStateOf(currentChar.refAudioPath) }
+            var testSentence by remember { mutableStateOf("今天辛苦啦，早点休息，别老熬夜。") }
+
+            var modelReady by remember { mutableStateOf(ZipVoiceLocal.status(ctx).first) }
+            var modelStatusText by remember { mutableStateOf(ZipVoiceLocal.status(ctx).third) }
+            var modelProgress by remember { mutableFloatStateOf(0f) }
+            var mirrorPrefix by remember { mutableStateOf("") }
+            var modelBusy by remember { mutableStateOf(false) }
+
+            var recording by remember { mutableStateOf(false) }
+            var recordSec by remember { mutableIntStateOf(0) }
+            val recorder = remember { VoiceRecordSession() }
+
+            var singMode by remember { mutableIntStateOf(0) }
+            var singSrcPath by remember { mutableStateOf("") }
+            var singInfo by remember { mutableStateOf("") }
+            var singPitch by remember { mutableFloatStateOf(0f) }
+            var singBusy by remember { mutableStateOf(false) }
+            var singLyrics by remember { mutableStateOf("风吹过，路口尽头，你还在等我吗。") }
+            var singLocalBusy by remember { mutableStateOf(false) }
+
+            val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                if (granted) {
+                    val f = File(ctx.filesDir, "ref_audio/rec_${System.currentTimeMillis()}.wav")
+                    if (recorder.start()) { recording = true; recordSec = 0 }
+                    else statusMsg = "麦克风启动失败"
+                } else statusMsg = "没有麦克风权限，也可改用「导入音频 / 录屏」"
             }
-        }
 
-        SectionHeader("Voice Test", "合成一句试听")
-        GlassSurface {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                YuwenTextField(testSentence, { testSentence = it }, label = "想让 TA 说的一句话")
-                SolidButton(
-                    text = if (busy) "正在合成，请稍候…" else "合成并播放",
-                    onClick = {
-                        if (busy || testSentence.isBlank()) return@SolidButton
+            // 音频或录屏视频导入（OpenDocument 支持同时传 video/* 与 audio/*）
+            val refMediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+                uri?.let {
+                    scope.launch {
                         busy = true
-                        scope.launch {
-                            val fresh = SettingsRepo.db.getCharacter(c.id) ?: c
-                            val voiceChar = fresh.copy(voiceEnabled = true, usePcVoice = tab == 0)
-                            val r = withContext(Dispatchers.IO) {
-                                VoicePlayer.synthesizeSmart(ctx, SettingsRepo.settings.value, voiceChar, testSentence, "自然温柔")
-                            }
-                            busy = false
-                            r.onSuccess { result ->
-                                val file = result.first
-                                val fromPc = result.second
-                                SettingsRepo.toastMessage.value = if (fromPc) "合成来源：电脑音色工坊" else "合成来源：手机本地模型"
-                                VoicePlayer.play(file)
-                            }.onFailure { e ->
-                                statusMsg = e.message ?: "语音合成失败"
+                        statusMsg = "正在提取音轨、重采样 24kHz 并挑出最清晰的人声片段…"
+                        val res = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val (pcm, sr) = WavUtil.decodeAnyAudio(ctx, it)
+                                val (clean, cleanSr) = WavUtil.prepareRefAudio(pcm, sr)
+                                val out = File(ctx.filesDir, "ref_audio/import_${System.currentTimeMillis()}.wav")
+                                WavUtil.writeWav16(out, clean, cleanSr)
+                                Pair(out.absolutePath, clean.size.toFloat() / cleanSr)
                             }
                         }
-                    },
-                    enabled = !busy
-                )
+                        busy = false
+                        res.onSuccess { (savedPath, sec) ->
+                            refPath = savedPath
+                            statusMsg = "✓ 已提取并清洗为 ${"%.1f".format(sec)} 秒 24kHz 人声样本。请把这段片段里说的原话一字不差填到下方（如果是截取的片段，请核对片段对应的话）。"
+                        }.onFailure { e ->
+                            statusMsg = "导入失败：${e.message}（若是无声录屏或加密视频会读不到音轨）"
+                        }
+                    }
+                }
+            }
+
+            val singSourcePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+                uri?.let {
+                    scope.launch {
+                        singBusy = true
+                        singInfo = "正在从文件/录屏中提取音轨…"
+                        val res = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val (pcm, sr) = WavUtil.decodeAnyAudio(ctx, it)
+                                val maxN = (sr * 30).toInt().coerceAtLeast(sr * 5)
+                                val sliced = if (pcm.size > maxN) pcm.copyOfRange(0, maxN) else pcm
+                                val resampled = WavUtil.resampleHighQuality(sliced, sr, 24000)
+                                val out = File(ctx.filesDir, "ref_audio/sing_src_${System.currentTimeMillis()}.wav")
+                                WavUtil.writeWav16(out, resampled, 24000)
+                                Pair(out.absolutePath, resampled.size.toFloat() / 24000f)
+                            }
+                        }
+                        singBusy = false
+                        res.onSuccess { (p2, sec) -> singSrcPath = p2; singInfo = "已选好歌曲/人声片段（${"%.1f".format(sec)} 秒）" }
+                            .onFailure { e -> singInfo = "导入失败：" + (e.message ?: "") }
+                    }
+                }
+            }
+
+            val treeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+                uri?.let {
+                    modelBusy = true; modelStatusText = "正在复制模型文件…"; modelProgress = 0.1f
+                    scope.launch {
+                        val r = runCatching {
+                            ZipVoiceLocal.importFromTree(ctx, it) { msg, pr -> modelStatusText = msg; modelProgress = pr }
+                        }
+                        modelBusy = false
+                        modelReady = ZipVoiceLocal.status(ctx).first
+                        modelStatusText = if (r.isSuccess) "本地克隆模型已就绪（含声码器）" else (r.exceptionOrNull()?.message ?: "导入失败")
+                    }
+                }
+            }
+
+            val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+                uri?.let {
+                    modelBusy = true; modelStatusText = "正在读取 zip…"; modelProgress = 0.05f
+                    scope.launch {
+                        try {
+                            ZipVoiceLocal.importFromZip(ctx, it) { msg, pr -> modelStatusText = msg; modelProgress = pr }
+                            modelStatusText = "手机本地克隆模型已就绪"
+                        } catch (e: Exception) {
+                            modelStatusText = "导入失败：${e.message}"
+                        } finally {
+                            modelBusy = false
+                            modelReady = ZipVoiceLocal.status(ctx).first
+                        }
+                    }
+                }
+            }
+
+            // 1. 声线与自然度设置
+            GlassSurface {
+                Column {
+                    ToggleRow(
+                        title = "允许「${currentChar.name}」发语音条",
+                        subtitle = "开启后模型会根据聊天页的频率设置发文字或语音",
+                        checked = currentChar.voiceEnabled,
+                        onChange = { on ->
+                            SettingsRepo.saveCharacter(currentChar.copy(voiceEnabled = on, voiceConsentAt = if (on) System.currentTimeMillis() else currentChar.voiceConsentAt, usePcVoice = tab == 0))
+                        }
+                    )
+                    GlassSlider("语速调节", s.ttsSpeed, 0.7f..1.4f, { v -> SettingsRepo.updateSettings { it.copy(ttsSpeed = v) } }, "${"%.2f".format(s.ttsSpeed)}x")
+                    GlassSlider("音调微调（半音，声线偏粗就调高）", s.ttsPitchSemi, -4f..4f, { v -> SettingsRepo.updateSettings { it.copy(ttsPitchSemi = v) } }, "%+.1f".format(s.ttsPitchSemi))
+                    GlassSlider("清晰度步数（越高越少电音）", s.ttsNumSteps.toFloat(), 4f..16f, { v -> SettingsRepo.updateSettings { it.copy(ttsNumSteps = v.toInt()) } }, "${s.ttsNumSteps} 步")
+                    Text("新版默认 8 步推理（旧版 4 步易出金属电音），并修复了录音 16kHz 采样和输出削波。步数调高会略慢一点点。", fontSize = 11.sp, color = p.sub, lineHeight = 16.sp)
+                }
+            }
+
+            // 2. 详细新手教程（手机与电脑都在这）
+            SectionHeader("", "怎么用？点这里看一步步教程", "手机不用电脑也能克隆；电脑显卡效果更细腻、还能真翻唱")
+            GlassSurface {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    YuwenSegmented(options = listOf("手机本地用法", "电脑显卡用法"), selected = tutTab, onSelect = { tutTab = it })
+                    val steps = if (tutTab == 0) listOf(
+                        "第一步 · 下模型：切到下方「手机本地克隆」标签，点「国内镜像下载」（约 180 MB，只下一次，之后离线可用）。",
+                        "第二步 · 给样本：往下找到「参考声线样本」→ 点「麦克风录参考音」录 8～15 秒安静说话；或直接点「导入音频 / 录屏」，手机录屏 MP4 也能直接选，自动抽出人声。",
+                        "第三步 · 填原话：把样本里说的那句话一字不差填进「参考音频原话」，原文对不上是最容易出电音和错音的原因。",
+                        "第四步 · 保存试听：点「保存到手机本地并启用克隆」→ 在最下方输入一句话点「合成并播放」试听。不满意就调「音调微调」或换更干净的片段。",
+                        "第五步 · 聊天发语音：回聊天页，在输入框右侧或右上角菜单把语音频率调成「偶尔 / 优先」，TA 就会用克隆声线说话。"
+                    ) else listOf(
+                        "电脑说话克隆：电脑装 Python 3.10～3.12，下载启动 GPT-SoVITS 官方 api_v2.py（默认 127.0.0.1:9880）。",
+                        "点下方「保存 voice_server.py 到下载目录」，把脚本通过微信/QQ 发到电脑；同文件夹运行 python voice_server.py --port 8765（第一次测通可加 --mock）。",
+                        "Windows 防火墙弹窗勾选「专用网络」；手机与电脑连同一个 Wi-Fi；电脑 cmd 运行 ipconfig 查 IPv4 地址（如 192.168.1.8）。",
+                        "下方切到「电脑 GPU 声线」，地址填 http://电脑IP:8765 →「测试电脑连接」→ 下面导入/录好参考音点「保存并上传到电脑声卡」。",
+                        "电脑翻唱唱歌：电脑还需 RVC（或 so-vits-svc）推理环境。在 voice_server.py 同目录 server_config.json 填 rvc_command（含 {input} {output} {pitch} 的命令）或 rvc_http_url，重启脚本后在「让 TA 唱歌」页使用。"
+                    )
+                    steps.forEachIndexed { i, t ->
+                        Row {
+                            Text("${i + 1}.", color = p.accent, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(20.dp))
+                            Text(t, fontSize = 12.5.sp, color = p.ink, lineHeight = 19.sp)
+                        }
+                    }
+                    if (tutTab == 1) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            SolidButton("保存电脑脚本", onClick = {
+                                val ok = saveVoiceServerScript(ctx)
+                                SettingsRepo.toastMessage.value = if (ok) "已存到手机 Download/voice_server.py，去文件管理发给电脑即可" else "保存失败"
+                            }, small = true, modifier = Modifier.weight(1f))
+                            SolidButton("复制启动命令", onClick = {
+                                clipboard.setText(AnnotatedString("python voice_server.py --port 8765"))
+                                SettingsRepo.toastMessage.value = "已复制：python voice_server.py --port 8765"
+                            }, small = true, accent = false, modifier = Modifier.weight(1f))
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        SolidButton("完整电脑配置引导", onClick = { Nav.go("pcguide") }, small = true, accent = false, modifier = Modifier.weight(1f))
+                        SolidButton("复制脚本下载网址", onClick = {
+                            clipboard.setText(AnnotatedString("https://raw.githubusercontent.com/lixinghao772/solace/main/companion/voice_server.py"))
+                            SettingsRepo.toastMessage.value = "已复制脚本直链，可在电脑浏览器直接下载"
+                        }, small = true, accent = false, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+
+            // 3. 主功能区三选一
+            YuwenSegmented(options = listOf("电脑 GPU 声线", "手机本地克隆", "让 TA 唱歌"), selected = tab, onSelect = { tab = it })
+
+            if (tab == 0) {
+                SectionHeader("PC · GPU Bridge", "电脑显卡跑 GPT-SoVITS（说话最像真人）", "样本与声线只经过你自己的电脑，不经第三方云端")
+                GlassSurface {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        YuwenTextField(pcUrl, { pcUrl = it }, label = "电脑语音服务地址（http://电脑IP:8765）", placeholder = "http://192.168.1.23:8765", singleLine = true)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SolidButton("保存地址", onClick = {
+                                SettingsRepo.updateSettings { it.copy(pcBaseUrl = pcUrl.trim()) }
+                                SettingsRepo.toastMessage.value = "地址已保存"
+                            }, small = true, accent = false)
+                            SolidButton(if (pcChecking) "连接中…" else "测试电脑连接", onClick = {
+                                scope.launch {
+                                    pcChecking = true
+                                    SettingsRepo.updateSettings { it.copy(pcBaseUrl = pcUrl.trim()) }
+                                    val r = PcVoiceBridge.health(pcUrl.trim())
+                                    r.onSuccess { h ->
+                                        singReady = h.singReady
+                                        pcHealthMsg = "✓ 已连上电脑（后端：${h.backend} · 默认参考音：${if (h.refLoaded) "已加载" else "待上传"} · 翻唱后端：${if (h.singReady) "已就绪" else "未配置"}）"
+                                    }.onFailure { e ->
+                                        singReady = null
+                                        pcHealthMsg = "× 连不上：${e.message}\n请确认电脑 voice_server.py 已启动、Windows 防火墙放行 8765、手机与电脑在同一 Wi-Fi。"
+                                    }
+                                    pcChecking = false
+                                }
+                            }, small = true, enabled = !pcChecking)
+                        }
+                        if (pcHealthMsg.isNotBlank()) InfoBanner(pcHealthMsg, warning = !pcHealthMsg.startsWith("✓"))
+                    }
+                }
+            } else if (tab == 1) {
+                SectionHeader("手机本地克隆", "只录一次，声线存在手机本地，之后直接离线用这个音色说话")
+                GlassSurface {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(if (modelReady) "✓ 本地克隆模型已就绪" else modelStatusText, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (modelReady) p.accent else p.ink)
+                        if (modelBusy) LinearProgressIndicator(progress = { modelProgress }, modifier = Modifier.fillMaxWidth(), color = p.accent)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            SolidButton(if (modelBusy) "处理中…" else "国内镜像下载（推荐）", onClick = {
+                                if (modelBusy) return@SolidButton
+                                modelBusy = true; modelProgress = 0f; modelStatusText = "开始从 hf-mirror 下载…"
+                                scope.launch {
+                                    try {
+                                        ZipVoiceLocal.downloadModelHfZip(ctx, mirror = true) { msg, pr -> modelStatusText = msg; modelProgress = pr }
+                                        modelStatusText = "手机本地克隆模型已就绪"
+                                    } catch (e: Exception) {
+                                        modelStatusText = "下载失败：${e.message}（可重试，或改用本地 zip 导入）"
+                                    } finally {
+                                        modelBusy = false
+                                        modelReady = ZipVoiceLocal.status(ctx).first
+                                    }
+                                }
+                            }, modifier = Modifier.weight(1f), small = true, enabled = !modelBusy)
+                            SolidButton("导入本地 zip", onClick = { zipPicker.launch("*/*") }, modifier = Modifier.weight(1f), small = true, accent = false, enabled = !modelBusy)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            SolidButton("选已解压文件夹", onClick = { treeLauncher.launch(null) }, modifier = Modifier.weight(1f), small = true, accent = false, enabled = !modelBusy)
+                            SolidButton(if (modelBusy) "处理中…" else "GitHub 原包备用", onClick = {
+                                if (modelBusy) return@SolidButton
+                                modelBusy = true; modelProgress = 0f; modelStatusText = "开始从 GitHub 下载（较慢）…"
+                                scope.launch {
+                                    try {
+                                        ZipVoiceLocal.downloadModel(ctx, mirrorPrefix) { msg, pr -> modelStatusText = msg; modelProgress = pr }
+                                        modelStatusText = "手机本地克隆模型已就绪"
+                                    } catch (e: Exception) {
+                                        modelStatusText = "下载失败：${e.message}（国内较慢，建议用国内镜像下载）"
+                                    } finally {
+                                        modelBusy = false
+                                        modelReady = ZipVoiceLocal.status(ctx).first
+                                    }
+                                }
+                            }, modifier = Modifier.weight(1f), small = true, accent = false, enabled = !modelBusy)
+                        }
+                        Text("模型包为官方 ZipVoice 蒸馏 int8 与 vocos 24kHz 声码器（约 180 MB）。推理固定走稳定 CPU（NNAPI 实验后端易出杂音已默认关闭）。", fontSize = 11.sp, color = p.sub, lineHeight = 16.sp)
+                        GlassSlider("CPU 线程数（推荐 6）", s.localTtsThreads.toFloat(), 2f..8f, { v -> SettingsRepo.updateSettings { it.copy(localTtsThreads = v.toInt()) } }, "${s.localTtsThreads} 线程")
+                    }
+                }
+            }
+
+            if (tab == 0 || tab == 1) {
+                SectionHeader("", "参考声线样本（支持录音、音频文件、手机录屏 MP4）", "8～20 秒安静、单人、无 BGM 的说话声效果最好")
+                GlassSurface {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("录屏怎么用：先用手机系统录屏把对方/角色说的一段话录下来（声音要录进去），再点下方「导入音频 / 录屏」直接选这个 MP4。App 会自动提取人声轨、重采样到 24kHz、去静音并挑出最清晰的一段（长录屏自动从人声最饱满处截取约 15 秒）。注意：片段变了，下面的「原话」也要改成这一段真正说的话！", fontSize = 12.sp, color = p.sub, lineHeight = 18.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            if (!recording) {
+                                SolidButton("麦克风录参考音", onClick = {
+                                    val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                                    if (!granted) micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    else {
+                                        val f = File(ctx.filesDir, "ref_audio/rec_${System.currentTimeMillis()}.wav")
+                                        if (recorder.start()) {
+                                            recording = true; recordSec = 0
+                                            scope.launch { while (recording) { delay(1000); recordSec++ } }
+                                        } else statusMsg = "麦克风启动失败，请检查是否被其他应用占用"
+                                    }
+                                }, small = true, modifier = Modifier.weight(1f))
+                            } else {
+                                SolidButton("停止录音（${recordSec}s）", onClick = {
+                                    val target = File(ctx.filesDir, "ref_audio/rec_${System.currentTimeMillis()}.wav")
+                                    val sec = try { recorder.stop(target) } catch (_: Exception) { 0f }
+                                    recording = false
+                                    if (sec >= 2f) {
+                                        refPath = target.absolutePath
+                                        statusMsg = "✓ 已录并清洗为 ${"%.1f".format(sec)} 秒高清参考音，请填写这段录音的原话后保存。"
+                                    } else statusMsg = "有效人声太短（不足 2 秒），请安静环境录满 5～15 秒再停"
+                                }, small = true, modifier = Modifier.weight(1f))
+                            }
+                            SolidButton(if (busy) "解码中…" else "导入音频 / 录屏", onClick = { refMediaPicker.launch(arrayOf("audio/*", "video/*")) }, small = true, accent = false, modifier = Modifier.weight(1f), enabled = !busy && !recording)
+                        }
+                        if (refPath.isNotBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("样本：${File(refPath).name}", fontSize = 11.sp, color = p.sub, modifier = Modifier.weight(1f))
+                                Text("试听原声", fontSize = 12.sp, color = p.accent, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { VoicePlayer.play(File(refPath), 0f) }.padding(6.dp))
+                            }
+                        }
+                        YuwenTextField(refText, { refText = it }, label = "这段参考音频里说的原话（一字不差！）", placeholder = "例：那还是三十六年前，一九八七年。", minLines = 2)
+
+                        if (tab == 0) {
+                            SolidButton(
+                                text = if (busy) "正在上传到电脑…" else "保存并上传到电脑声卡",
+                                onClick = {
+                                    val srcFile = File(refPath)
+                                    if (refPath.isBlank() || !srcFile.exists()) { statusMsg = "请先录一段参考音或选择音频/录屏文件"; return@SolidButton }
+                                    if (refText.trim().length < 4) { statusMsg = "请把参考音频的原话填完整（至少 4 个字）"; return@SolidButton }
+                                    busy = true; statusMsg = "正在转 24kHz 干净人声并上传电脑…"
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                val (pcm, sr) = WavUtil.decodeAnyAudioFile(srcFile)
+                                                val (clean, cleanSr) = WavUtil.prepareRefAudio(pcm, sr)
+                                                val tmpWav = File(ctx.cacheDir, "upload_${System.currentTimeMillis()}.wav")
+                                                WavUtil.writeWav16(tmpWav, clean, cleanSr)
+                                                PcVoiceBridge.uploadRef(pcUrl.trim(), tmpWav, refText.trim()).getOrThrow()
+                                                val keepDir = File(ctx.filesDir, "ref_audio"); keepDir.mkdirs()
+                                                val keepFile = File(keepDir, "ref_${currentChar.id}.wav")
+                                                tmpWav.copyTo(keepFile, overwrite = true)
+                                                keepFile.absolutePath
+                                            }
+                                        }
+                                        busy = false
+                                        result.onSuccess { savedPath ->
+                                            refPath = savedPath
+                                            SettingsRepo.updateSettings { it.copy(pcBaseUrl = pcUrl.trim(), ttsPreferPc = true) }
+                                            SettingsRepo.saveCharacter(currentChar.copy(refAudioPath = savedPath, refText = refText.trim(), voiceEnabled = true, voiceConsentAt = System.currentTimeMillis(), usePcVoice = true))
+                                            statusMsg = "✓ 参考音已上传电脑并保存。点下方「合成并播放」试听效果。"
+                                        }.onFailure { e ->
+                                            statusMsg = "上传失败：" + (e.message ?: "") + "\n可切到「手机本地克隆」标签存到本机使用。"
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !busy
+                            )
+                        } else {
+                            SolidButton(
+                                text = "保存到手机本地并启用克隆",
+                                onClick = {
+                                    if (!modelReady) { statusMsg = "手机本地模型还没就绪，请先在线下载或导入"; return@SolidButton }
+                                    val srcFile = File(refPath)
+                                    if (refPath.isBlank() || !srcFile.exists()) { statusMsg = "请先录参考音或选择音频/录屏文件"; return@SolidButton }
+                                    if (refText.trim().length < 4) { statusMsg = "请填写参考音频的准确原话（至少 4 个字）"; return@SolidButton }
+                                    busy = true; statusMsg = "正在清洗为标准 24kHz 参考音并保存…"
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                val (pcm, sr) = WavUtil.decodeAnyAudioFile(srcFile)
+                                                val (clean, cleanSr) = WavUtil.prepareRefAudio(pcm, sr)
+                                                val keepDir = File(ctx.filesDir, "ref_audio"); keepDir.mkdirs()
+                                                val keepFile = File(keepDir, "ref_${currentChar.id}_local.wav")
+                                                WavUtil.writeWav16(keepFile, clean, cleanSr)
+                                                keepFile.absolutePath
+                                            }
+                                        }
+                                        busy = false
+                                        result.onSuccess { savedPath ->
+                                            refPath = savedPath
+                                            SettingsRepo.saveCharacter(currentChar.copy(refAudioPath = savedPath, refText = refText.trim(), voiceEnabled = true, voiceConsentAt = System.currentTimeMillis(), usePcVoice = false))
+                                            statusMsg = "✓ 声线已存入手机本地！已按清洗后的样本长度保存，下方可直接合成试听（若裁剪了片段请核对原话）。"
+                                        }.onFailure { e -> statusMsg = "音频处理失败：${e.message}" }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (statusMsg.isNotBlank()) {
+                            Text(statusMsg, fontSize = 12.sp, color = if (statusMsg.startsWith("✓")) p.ink else p.accent, lineHeight = 18.sp)
+                        }
+                    }
+                }
+
+                SectionHeader("Voice Test", "合成一句试听")
+                GlassSurface {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        YuwenTextField(testSentence, { testSentence = it }, label = "想让 TA 说的一句话")
+                        SolidButton(
+                            text = if (busy) "正在合成，请稍候…" else "合成并播放",
+                            onClick = {
+                                if (busy || testSentence.isBlank()) return@SolidButton
+                                busy = true
+                                scope.launch {
+                                    val fresh = SettingsRepo.db.getCharacter(currentChar.id) ?: currentChar
+                                    val voiceChar = fresh.copy(voiceEnabled = true, usePcVoice = tab == 0)
+                                    val r = withContext(Dispatchers.IO) {
+                                        VoicePlayer.synthesizeSmart(ctx, SettingsRepo.settings.value, voiceChar, testSentence, "自然温柔")
+                                    }
+                                    busy = false
+                                    r.onSuccess { result ->
+                                        SettingsRepo.toastMessage.value = if (result.second) "合成来源：电脑音色工坊" else "合成来源：手机本地模型（8 步高清润色）"
+                                        VoicePlayer.play(result.first)
+                                    }.onFailure { e -> statusMsg = e.message ?: "语音合成失败" }
+                                }
+                            },
+                            enabled = !busy
+                        )
+                    }
+                }
+            } else {
+                // 唱歌 Tab
+                SectionHeader("Sing", "让 TA 唱歌：电脑保旋律翻唱，或手机本地旋律跟唱")
+                GlassSurface {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        YuwenSegmented(options = listOf("电脑 AI 翻唱", "手机本地跟唱"), selected = singMode, onSelect = { singMode = it })
+                        Text(
+                            if (singMode == 0)
+                                "原理：把原唱/人声干声交给电脑 RVC 等翻唱引擎，保留原曲旋律节奏，只把音色换成 TA 的声音。需要先配置翻唱后端（教程见上方「电脑显卡用法」）。"
+                            else
+                                "原理：纯手机本地用当前已保存的参考声线合成带韵律的歌词（模仿旋律走向的哼唱/吟唱风格），可调音高与速度。适合唱几句清唱短句；想唱完整原曲旋律请用左侧电脑 AI 翻唱。",
+                            fontSize = 12.sp, color = p.sub, lineHeight = 18.sp
+                        )
+
+                        if (singMode == 0) {
+                            YuwenTextField(pcUrl, { pcUrl = it }, label = "电脑服务地址", placeholder = "http://192.168.1.23:8765", singleLine = true)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SolidButton("保存并测连接", onClick = {
+                                    scope.launch {
+                                        pcChecking = true
+                                        SettingsRepo.updateSettings { it.copy(pcBaseUrl = pcUrl.trim()) }
+                                        val r = PcVoiceBridge.health(pcUrl.trim())
+                                        r.onSuccess { h ->
+                                            singReady = h.singReady
+                                            pcHealthMsg = "✓ 已连接电脑；翻唱后端状态：" + if (h.singReady) "已就绪，可以翻唱！" else "未配置（请在 server_config.json 配 rvc_command 或 rvc_http_url 后重启脚本）"
+                                        }.onFailure { e -> pcHealthMsg = "× 连不上：" + (e.message ?: "") }
+                                        pcChecking = false
+                                    }
+                                }, small = true, modifier = Modifier.weight(1f), enabled = !pcChecking)
+                                SolidButton("选歌曲 / 录屏", onClick = { singSourcePicker.launch(arrayOf("audio/*", "video/*")) }, small = true, accent = false, modifier = Modifier.weight(1f), enabled = !singBusy)
+                            }
+                            if (pcHealthMsg.isNotBlank()) InfoBanner(pcHealthMsg, warning = !pcHealthMsg.startsWith("✓"))
+                            if (singInfo.isNotBlank()) Text(singInfo, fontSize = 12.sp, color = p.ink)
+                            GlassSlider("翻唱调性升降（半音）", singPitch, -12f..12f, { singPitch = it }, "%+.0f".format(singPitch))
+                            Text("男原唱给女声 TA 唱建议 +5～+12 试音；女原唱给男声 TA 唱试 -5～-12。先用 +0 听原调也可以。", fontSize = 11.sp, color = p.sub)
+                            SolidButton(
+                                text = if (singBusy) "电脑正在换音色翻唱（可能要 10～60 秒）…" else "开始 AI 翻唱并播放",
+                                onClick = {
+                                    if (singBusy) return@SolidButton
+                                    if (singSrcPath.isBlank() || !File(singSrcPath).exists()) { singInfo = "请先点「选歌曲 / 录屏」选一段歌曲或清唱片段"; return@SolidButton }
+                                    singBusy = true
+                                    scope.launch {
+                                        val r = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                val (pcm, sr) = WavUtil.decodeAnyAudioFile(File(singSrcPath))
+                                                val tmp = File(ctx.cacheDir, "sing_up_${System.currentTimeMillis()}.wav")
+                                                WavUtil.writeWav16(tmp, pcm, sr)
+                                                PcVoiceBridge.sing(ctx, pcUrl.trim(), tmp, singPitch).getOrThrow()
+                                            }
+                                        }
+                                        singBusy = false
+                                        r.onSuccess { f ->
+                                            singInfo = "✓ 翻唱完成，正在播放（可在聊天里点语音重听）"
+                                            VoicePlayer.play(f, 0f)
+                                            SettingsRepo.toastMessage.value = "AI 翻唱已完成"
+                                        }.onFailure { e -> singInfo = "翻唱失败：" + (e.message ?: "") }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !singBusy
+                            )
+                        } else {
+                            YuwenTextField(singLyrics, { singLyrics = it }, label = "想让 TA 唱的歌词（建议短句、带押韵更自然）", minLines = 3)
+                            GlassSlider("音调高低（半音，按唱腔定 key）", singPitch, -12f..12f, { singPitch = it }, "%+.0f".format(singPitch))
+                            SolidButton(
+                                text = if (singLocalBusy) "正在用 TA 声线唱…" else "手机本地生成并播放",
+                                onClick = {
+                                    if (singLocalBusy) return@SolidButton
+                                    val refFile = File(currentChar.refAudioPath)
+                                    if (!ZipVoiceLocal.status(ctx).first) { singInfo = "手机本地模型还没就绪，请到「手机本地克隆」先下载"; return@SolidButton }
+                                    if (currentChar.refAudioPath.isBlank() || !refFile.exists() || currentChar.refText.isBlank()) {
+                                        singInfo = "请先去「手机本地克隆」或「电脑 GPU 声线」给「${currentChar.name}」保存一段参考声线再来唱"
+                                        return@SolidButton
+                                    }
+                                    singLocalBusy = true; singInfo = "正在合成唱词…"
+                                    scope.launch {
+                                        val r = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                val (pcm, sr) = WavUtil.readWavFile(refFile)
+                                                ZipVoiceLocal.synthesize(ctx, singLyrics, pcm, sr, currentChar.refText, (s.ttsSpeed * 0.88f).coerceIn(0.6f, 1.5f)).getOrThrow()
+                                            }
+                                        }
+                                        singLocalBusy = false
+                                        r.onSuccess { f -> VoicePlayer.play(f, singPitch) }
+                                            .onFailure { e -> singInfo = "合成失败：" + (e.message ?: "") }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !singLocalBusy
+                            )
+                        }
+                        if (singInfo.isNotBlank()) Text(singInfo, fontSize = 12.sp, color = if (singInfo.startsWith("✓")) p.ink else p.accent, lineHeight = 18.sp)
+                    }
+                }
+                InfoBanner("法律与平台规则提醒：未经授权翻唱受版权保护的歌曲并上传平台可能侵权；AI 合成声音公开发布请按平台规则标注「AI 合成」，严禁冒充本人进行商业或误导性传播。", warning = true)
             }
         }
     }
 }
 
 @Composable
-private fun VoiceWarningGate(onPass: () -> Unit) {
+private fun VoiceWarningGate(onPass: () -> Unit, onCancel: () -> Unit) {
     val p = LocalPalette.current
-    var checked by remember { mutableStateOf(false) }
+    var check1 by remember { mutableStateOf(false) }
+    var check2 by remember { mutableStateOf(false) }
     var countdown by remember { mutableIntStateOf(5) }
     LaunchedEffect(Unit) {
         while (countdown > 0) {
@@ -535,32 +674,40 @@ private fun VoiceWarningGate(onPass: () -> Unit) {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().background(p.canvas).statusBarsPadding().navigationBarsPadding().padding(22.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        modifier = Modifier.fillMaxSize().background(p.canvas).statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("声音克隆授权警示", color = p.ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.warningBg).padding(18.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("严禁在对方不知情的情况下克隆他人声音", color = p.warningInk, fontSize = 17.sp, fontWeight = FontWeight.Bold, lineHeight = 24.sp)
-                Text(
-                    "《民法典》第 1023 条规定，对自然人声音的保护参照适用肖像权保护。未经本人明确同意，采集、训练、合成或使用可识别的他人声纹，侵害其声音权益，可能承担赔礼道歉、赔偿损失等法律责任。\n\n本功能仅限：\n1. 克隆你自己的声音；或\n2. 已获得声音本人明确、知情授权的声音。\n\n请勿以偷录、隐瞒克隆用途等方式采集他人声音。声纹文件只保存在手机或你自己的电脑上，不上传任何第三方语音平台。",
-                    color = p.warningInk, fontSize = 13.sp, lineHeight = 21.sp
-                )
+        Text("声音克隆使用与责任确认", color = p.ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Column(
+            modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(p.warningBg).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("进入前请阅读：未经授权克隆他人声音属于违法行为", color = p.warningInk, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "1. 知情授权：《民法典》第 1023 条规定对自然人声音的保护参照适用肖像权保护。严禁在对方不知情、未明确同意的情况下偷录、提取或克隆任何人的声音（包括前任、朋友、公众人物、网友等）。仅可克隆你自己的声音，或已获得本人明确知情授权的声音。\n\n" +
+                    "2. 禁止用途：严禁用于冒充本人身份、诈骗、造谣、诽谤、欺骗亲友、伪造证据，或绕过人脸/声纹验证。严禁在未取得声音本人单独授权的情况下用于商业广告、带货、直播打赏、收费配音、歌曲售卖或其他营利行为。\n\n" +
+                    "3. 标识与责任：AI 合成、翻唱内容在公开发布时必须按平台规则显著标注「AI 合成」。声纹与样本仅保存在你自己的手机或你自己的电脑中；因录制来源、授权瑕疵、合成使用或传播产生的一切法律、民事与平台责任，均由你本人独立承担，与 solace 开发者及平台无关。",
+                color = p.warningInk, fontSize = 12.5.sp, lineHeight = 19.sp
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { check1 = !check1 }) {
+                Checkbox(checked = check1, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = p.accent))
+                Text("我承诺：仅克隆本人声音或已获本人明确知情授权的声音，绝不在对方不知情时克隆。", fontSize = 12.5.sp, color = p.ink, lineHeight = 18.sp)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { check2 = !check2 }) {
+                Checkbox(checked = check2, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = p.accent))
+                Text("我承诺：不用于冒充诈骗、不未经授权商用或盈利；公开内容标注 AI 合成，并自行承担全部法律责任。", fontSize = 12.5.sp, color = p.ink, lineHeight = 18.sp)
             }
         }
-        Spacer(Modifier.weight(1f))
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { checked = !checked }) {
-            Checkbox(checked = checked, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = p.accent))
-            Text("我郑重承诺：所有克隆声线均已获得声音本人明确授权，绝不在对方不知情时克隆。", fontSize = 13.sp, color = p.ink, lineHeight = 20.sp)
-        }
         SolidButton(
-            text = if (countdown > 0) "请仔细阅读（" + countdown + " 秒后可继续）" else "我已阅读并确认授权承诺",
-            onClick = { if (checked && countdown == 0) onPass() },
-            enabled = checked && countdown == 0,
+            text = if (countdown > 0) "请仔细阅读（${countdown} 秒）" else "同意并进入声音克隆工坊",
+            onClick = { if (check1 && check2 && countdown == 0) onPass() },
+            enabled = check1 && check2 && countdown == 0,
             modifier = Modifier.fillMaxWidth().height(50.dp)
         )
-        TextButton(onClick = { Nav.back() }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-            Text("暂不开启，返回", fontSize = 12.sp, color = p.sub)
+        TextButton(onClick = onCancel, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+            Text("不同意，返回", fontSize = 12.sp, color = p.sub)
         }
     }
 }

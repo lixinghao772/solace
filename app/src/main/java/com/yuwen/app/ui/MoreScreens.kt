@@ -101,7 +101,7 @@ private fun AppearanceSegmented() {
 }
 
 @Composable
-private fun NavCard(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+fun NavCard(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
     val p = LocalPalette.current
     GlassSurface(onClick = onClick, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -227,8 +227,21 @@ fun MeTabContent() {
         item {
             SectionHeader("", "外观", "")
             GlassSurface {
-                AppearanceSegmented()
+                Column {
+                    AppearanceSegmented()
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "重看 solace. 开屏动画",
+                        fontSize = 12.5.sp, color = p.accent,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { Nav.go("splash_preview") }.padding(horizontal = 4.dp, vertical = 6.dp)
+                    )
+                }
             }
+        }
+
+        item {
+            SectionHeader("", "Token 用量", "每次对话与后台调用自动记账，单价按各模型官方价计算")
+            TokenUsageCard(onOpenApi = { Nav.go("api") })
         }
 
         item {
@@ -245,6 +258,12 @@ fun MeTabContent() {
         }
 
         item {
+            NavCard(
+                "声音克隆与音色工坊",
+                "克隆声线、导入录屏/音频、让 TA 唱歌（含详细教程）",
+                Icons.Outlined.VolumeUp
+            ) { Nav.go("voice") }
+            Spacer(Modifier.height(8.dp))
             NavCard(
                 "模型接口（API Key）",
                 if (SettingsRepo.apiKey.value.isBlank()) "未填写 Key · 点这里配置免费模型" else "已配置 ${s.chatModel}（Key 加密存本机）",
@@ -433,9 +452,7 @@ fun MeTabContent() {
                     }
                     ToggleRow("杂活交给轻量模型", "日记、摘要、抽记忆用便宜模型，精聊用主模型", s.useLiteForChores) { v -> SettingsRepo.updateSettings { it.copy(useLiteForChores = v) } }
                     Spacer(Modifier.height(6.dp))
-                    val (pt, ct) = remember(SettingsRepo.dataVersion.intValue) { SettingsRepo.db.tokenTotals(null) }
-                    val estCost = pt / 1_000_000.0 * s.priceInPerM + ct / 1_000_000.0 * s.priceOutPerM
-                    Text("累计消耗：输入 $pt · 输出 $ct Token · 估算 ¥${"%.4f".format(estCost)}", fontSize = 11.5.sp, color = p.sub)
+                    Text("Token 消耗与按模型估算的花费见页面上方「Token 用量」卡片", fontSize = 11.5.sp, color = p.sub)
                 }
             }
         }
@@ -443,7 +460,7 @@ fun MeTabContent() {
 }
 
 @Composable
-private fun FlowRowChipsSimple(items: List<Pair<String, String>>, selectedKey: String, onPick: (String) -> Unit) {
+fun FlowRowChipsSimple(items: List<Pair<String, String>>, selectedKey: String, onPick: (String) -> Unit) {
     val p = LocalPalette.current
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         items.forEach { (k, label) ->
@@ -464,28 +481,111 @@ private fun FlowRowChipsSimple(items: List<Pair<String, String>>, selectedKey: S
 @Composable
 fun PcGuideScreen(onBack: () -> Unit) {
     val p = LocalPalette.current
+    val ctx = LocalContext.current
     ScreenScaffold(title = "电脑伴侣端", onBack = onBack) {
-        SectionHeader("", "电脑本地 GPU 克隆声线", "用你自己的显卡跑 GPT-SoVITS，不花云端语音钱")
+        SectionHeader("", "语音克隆在电脑怎么用", "手机只负责聊天，电脑显卡负责出声；用 GPT-SoVITS 说话、用 RVC 等翻唱引擎让 TA 唱歌")
         GlassSurface {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("第一步：拿到电脑桥接脚本（不用装 git）", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = p.ink)
+                Text("点下方按钮把 voice_server.py 存到手机「下载」目录，用微信文件传输助手发到电脑桌面；也可以去 GitHub 仓库的 companion 文件夹直接下载。", fontSize = 12.5.sp, color = p.sub, lineHeight = 19.sp)
+                SolidButton("保存 voice_server.py 到手机下载目录", onClick = {
+                    val ok = saveVoiceServerScript(ctx)
+                    SettingsRepo.toastMessage.value = if (ok) "已保存到 Download/voice_server.py，请到文件管理里发给电脑" else "保存失败"
+                }, small = true, modifier = Modifier.fillMaxWidth())
+                Text("脚本开源地址：https://github.com/lixinghao772/solace/blob/main/companion/voice_server.py", fontSize = 11.sp, color = p.sub)
+            }
+        }
+        GlassSurface {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("第二步：跑「说话克隆」（GPT-SoVITS）", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = p.ink)
                 val steps = listOf(
-                    "安装 Python 3.10～3.12，进入 companion 目录执行 pip install -r requirements.txt。",
-                    "运行 python voice_server.py --mock 测通手机连接。",
-                    "启动 GPT-SoVITS 官方 api_v2.py（127.0.0.1:9880），再运行 python voice_server.py --port 8765。",
-                    "Windows 防火墙勾选「专用网络」，手机与电脑连同一 Wi-Fi。",
-                    "电脑 ipconfig 查 IPv4，在 App「音色 → 电脑本地 GPU」填 http://电脑IP:8765。"
+                    "电脑安装 Python 3.10～3.12，并下载启动 GPT-SoVITS 官方包（api_v2.py，默认 http://127.0.0.1:9880）。",
+                    "把 voice_server.py 放到一个空文件夹，双击运行或命令行执行：python voice_server.py --port 8765（第一次测通可加 --mock）。",
+                    "Windows 弹出防火墙提示时勾选「专用网络」允许；手机与电脑连同一个 Wi-Fi。",
+                    "电脑上 Win+R 输入 cmd 回车，输入 ipconfig 找到「IPv4 地址」（例如 192.168.1.8）。",
+                    "回到「声音与音色」→ 电脑 GPU 声线，填 http://192.168.1.8:8765，点「测试电脑连接」，再上传参考音保存。"
                 )
                 steps.forEachIndexed { i, t ->
                     Row {
-                        Text("${i + 1}.", color = p.sub, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(24.dp))
+                        Text("${i + 1}.", color = p.sub, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(22.dp))
                         Text(t, fontSize = 12.5.sp, color = p.ink, lineHeight = 19.sp)
                     }
                 }
             }
         }
-        InfoBanner("小号自动回复已经可以直接在手机上本机运行，不需要电脑开机。回到「我的 → 小号自动回复」开启即可。", warning = false)
-        SolidButton("打开小号自动回复", onClick = { Nav.go("autoreply") }, accent = false, small = true)
+        GlassSurface {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("第三步：跑「让 TA 唱歌」（电脑显卡换音色翻唱）", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = p.ink)
+                Text("保原曲旋律的翻唱需要在电脑上跑 RVC（Retrieval-based Voice Conversion）或 so-vits-svc。voice_server.py 支持两种接法（在脚本同目录新建 server_config.json）：\n\n方式 A（推荐最省事）：填 \"rvc_command\" 为你的 RVC/so-vits 命令行模板，支持 {input}（输入歌曲音频路径）、{output}（输出 wav 路径）、{pitch}（半音升降）三个占位符。\n\n方式 B：如果你自己跑了接收 wav 的翻唱 HTTP 服务，填 \"rvc_http_url\" 指向它的地址。", fontSize = 12.5.sp, color = p.sub, lineHeight = 19.sp)
+                Text("配置好后重启 voice_server.py，App「声音与音色 → 唱歌」页会自动识别翻唱后端是否就绪。未配置时上传不会假装成功，会明确提示缺哪项配置。", fontSize = 12.sp, color = p.sub, lineHeight = 18.sp)
+            }
+        }
+        SolidButton("打开声音克隆与唱歌工坊", onClick = { Nav.go("voice") }, modifier = Modifier.fillMaxWidth())
+        InfoBanner("小号自动回复在手机上本机就能跑，不需要电脑开机。回「我的 → 小号自动回复」开启即可。", warning = false)
     }
+}
+
+@Composable
+private fun TokenUsageCard(onOpenApi: () -> Unit) {
+    val p = LocalPalette.current
+    val tick = SettingsRepo.usageVersion.intValue
+    val dtick = SettingsRepo.dataVersion.intValue
+    val today = remember { java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date()) }
+    val sums = remember(tick, dtick) {
+        val db = SettingsRepo.db
+        Triple(db.tokenLedgerSum(today), db.tokenLedgerSum(null), db.tokenLedgerByModel(null, 5))
+    }
+    val (daySum, allSum, byModel) = sums
+
+    GlassSurface {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("今日消耗", fontSize = 12.sp, color = p.sub)
+                    Text(fmtTokens(daySum.pt + daySum.ct) + " Token", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = p.ink)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("今日估算花费", fontSize = 12.sp, color = p.sub)
+                    Text("¥${"%.4f".format(daySum.cost)}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = p.ink)
+                }
+            }
+            HorizontalDivider(color = p.hairline.copy(alpha = 0.6f))
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Text("输入 ${fmtTokens(daySum.pt)}", fontSize = 12.sp, color = p.sub, modifier = Modifier.weight(1f))
+                Text("输出 ${fmtTokens(daySum.ct)}", fontSize = 12.sp, color = p.sub, textAlign = TextAlign.End)
+            }
+            HorizontalDivider(color = p.hairline.copy(alpha = 0.6f))
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("累计：输入 ${fmtTokens(allSum.pt)} · 输出 ${fmtTokens(allSum.ct)}", fontSize = 12.5.sp, color = p.ink, modifier = Modifier.weight(1f))
+                Text("≈ ¥${"%.4f".format(allSum.cost)}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = p.ink)
+            }
+            if (byModel.isNotEmpty()) {
+                Spacer(Modifier.height(2.dp))
+                Text("按模型明细（累计）", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = p.sub)
+                byModel.forEach { r ->
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(r.model, fontSize = 11.5.sp, color = p.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text("入 ${fmtTokens(r.pt)} · 出 ${fmtTokens(r.ct)}", fontSize = 10.5.sp, color = p.sub)
+                        }
+                        Text("¥${"%.4f".format(r.cost)}", fontSize = 11.5.sp, color = p.ink)
+                    }
+                }
+            } else {
+                Text("还没有消耗记录。去「模型接口」一键测通或聊一句，这里就会实时显示 Token 数。", fontSize = 11.5.sp, color = p.sub, lineHeight = 17.sp)
+            }
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("缓存命中、DeepSeek 空闲半价等优惠账本已自动按时段估算，精确扣费以平台账单为准。", fontSize = 10.5.sp, color = p.faint, modifier = Modifier.weight(1f), lineHeight = 15.sp)
+            }
+            TextButton(onClick = onOpenApi, contentPadding = PaddingValues(0.dp)) { Text("去模型接口看官方参考单价 →", fontSize = 12.sp, color = p.accent) }
+        }
+    }
+}
+
+private fun fmtTokens(v: Long): String = when {
+    v >= 1_000_000 -> "%.2fM".format(v / 1_000_000.0)
+    v >= 1_000 -> "%.1fk".format(v / 1_000.0)
+    else -> v.toString()
 }
 
 

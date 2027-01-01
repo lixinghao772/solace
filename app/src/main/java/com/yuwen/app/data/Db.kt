@@ -8,7 +8,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
 
-class YuwenDb(context: Context) : SQLiteOpenHelper(context, "yuwen.db", null, 2) {
+class YuwenDb(private val appCtx: Context) : SQLiteOpenHelper(appCtx, "yuwen.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         createCoreTables(db)
@@ -92,6 +92,78 @@ class YuwenDb(context: Context) : SQLiteOpenHelper(context, "yuwen.db", null, 2)
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_diary_unique ON diaries(characterId, date)")
         db.execSQL("CREATE TABLE IF NOT EXISTS vec_cache (hash TEXT PRIMARY KEY, charId TEXT, text TEXT, vec BLOB, createdAt INTEGER)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_vec_char ON vec_cache(charId)")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS token_ledger (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, day TEXT, model TEXT, kind TEXT,
+            promptTokens INTEGER, completionTokens INTEGER, priceIn REAL, priceOut REAL, cost REAL)""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_ledger_day ON token_ledger(day)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_ledger_model ON token_ledger(model)")
+    }
+
+    data class TokenSum(val pt: Long, val ct: Long, val cost: Double)
+    data class ModelTokenRow(val model: String, val pt: Long, val ct: Long, val cost: Double)
+
+    private fun dayStr(ts: Long): String =
+        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(ts))
+
+    fun insertTokenUsage(model: String, kind: String, pt: Long, ct: Long, ts: Long = System.currentTimeMillis()): Double {
+        val s = SettingsRepo.settings.value
+        val (pin, pout) = if (s.priceCustom) Pair(s.priceInPerM, s.priceOutPerM)
+            else PricingCatalog.effectivePrices(model, s.baseUrl, ts, s.priceInPerM, s.priceOutPerM)
+        val cost = pt / 1_000_000.0 * pin + ct / 1_000_000.0 * pout
+        val cv = ContentValues().apply {
+            put("ts", ts); put("day", dayStr(ts)); put("model", model); put("kind", kind)
+            put("promptTokens", pt); put("completionTokens", ct)
+            put("priceIn", pin); put("priceOut", pout); put("cost", cost)
+        }
+        writableDatabase.insert("token_ledger", null, cv)
+        return cost
+    }
+
+    fun backfillTokenLedgerOnce() {
+        val sp = appCtx.getSharedPreferences("yuwen_app_settings_v1", Context.MODE_PRIVATE)
+        if (sp.getBoolean("token_ledger_backfilled_v1", false)) return
+        runCatching {
+            val cvList = ArrayList<ContentValues>()
+            val cur = readableDatabase.rawQuery("SELECT createdAt, promptTokens, completionTokens FROM messages WHERE promptTokens > 0 OR completionTokens > 0", null)
+            cur.use {
+                while (it.moveToNext()) {
+                    val ts = it.getLong(0); val pt = it.getLong(1); val ct = it.getLong(2)
+                    val (pin, pout) = PricingCatalog.effectivePrices(SettingsRepo.settings.value.chatModel, SettingsRepo.settings.value.baseUrl, ts, 0.8, 2.8)
+                    cvList.add(ContentValues().apply {
+                        put("ts", ts); put("day", dayStr(ts)); put("model", SettingsRepo.settings.value.chatModel + "(历史)")
+                        put("kind", "历史聊天回填"); put("promptTokens", pt); put("completionTokens", ct)
+                        put("priceIn", pin); put("priceOut", pout); put("cost", pt / 1e6 * pin + ct / 1e6 * pout)
+                    })
+                }
+            }
+            val wdb = writableDatabase
+            wdb.beginTransaction()
+            try {
+                cvList.forEach { wdb.insert("token_ledger", null, it) }
+                wdb.setTransactionSuccessful()
+            } finally { wdb.endTransaction() }
+            sp.edit().putBoolean("token_ledger_backfilled_v1", true).apply()
+        }
+    }
+
+    fun tokenLedgerSum(day: String? = null): TokenSum {
+        val sql = if (day != null) "SELECT COALESCE(SUM(promptTokens),0), COALESCE(SUM(completionTokens),0), COALESCE(SUM(cost),0) FROM token_ledger WHERE day=?"
+                  else "SELECT COALESCE(SUM(promptTokens),0), COALESCE(SUM(completionTokens),0), COALESCE(SUM(cost),0) FROM token_ledger"
+        val args = if (day != null) arrayOf(day) else null
+        readableDatabase.rawQuery(sql, args).use { cr ->
+            return if (cr.moveToFirst()) TokenSum(cr.getLong(0), cr.getLong(1), cr.getDouble(2)) else TokenSum(0, 0, 0.0)
+        }
+    }
+
+    fun tokenLedgerByModel(day: String?, limit: Int = 6): List<ModelTokenRow> {
+        val sql = "SELECT model, SUM(promptTokens), SUM(completionTokens), SUM(cost) FROM token_ledger" +
+            (if (day != null) " WHERE day=?" else "") + " GROUP BY model ORDER BY SUM(promptTokens)+SUM(completionTokens) DESC LIMIT $limit"
+        val args = if (day != null) arrayOf(day) else null
+        val out = ArrayList<ModelTokenRow>()
+        readableDatabase.rawQuery(sql, args).use { cr ->
+            while (cr.moveToNext()) out.add(ModelTokenRow(cr.getString(0), cr.getLong(1), cr.getLong(2), cr.getDouble(3)))
+        }
+        return out
     }
 
     private fun valuesFor(c: CharacterProfile) = ContentValues().apply {

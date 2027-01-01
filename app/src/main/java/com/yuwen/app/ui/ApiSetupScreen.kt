@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yuwen.app.data.LlmClient
 import com.yuwen.app.data.ModelInfo
+import com.yuwen.app.data.PricingCatalog
 import com.yuwen.app.data.PROVIDER_PRESETS
 import com.yuwen.app.data.ProviderKind
 import com.yuwen.app.data.SettingsRepo
@@ -74,8 +75,9 @@ fun ApiSetupScreen(onBack: (() -> Unit)? = null) {
                                             baseUrl = if (preset.baseUrl.isNotBlank()) preset.baseUrl else st.baseUrl,
                                             chatModel = preset.chatModel.ifBlank { st.chatModel },
                                             liteModel = preset.liteModel.ifBlank { st.liteModel },
-                                            priceInPerM = st.priceInPerM,
-                                            priceOutPerM = st.priceOutPerM
+                                            priceInPerM = PricingCatalog.quote(preset.chatModel, preset.baseUrl.ifBlank { st.baseUrl })?.inPerM ?: st.priceInPerM,
+                                            priceOutPerM = PricingCatalog.quote(preset.chatModel, preset.baseUrl.ifBlank { st.baseUrl })?.outPerM ?: st.priceOutPerM,
+                                            priceCustom = false
                                         )
                                     }
                                     testResult = null
@@ -136,7 +138,15 @@ fun ApiSetupScreen(onBack: (() -> Unit)? = null) {
                                     modifier = Modifier
                                         .then(if (active) Modifier.clip(RoundedCornerShape(12.dp)).background(p.ink) else Modifier.yuwenGlass(LocalBackdrop.current, RoundedCornerShape(12.dp), tintAlphaOverride = 0.12f, shadowRadius = 2.dp))
                                         .clickable {
-                                            SettingsRepo.updateSettings { st -> st.copy(chatModel = m, liteModel = if (st.liteModel == st.chatModel || st.liteModel.isBlank()) m else st.liteModel) }
+                                            SettingsRepo.updateSettings { st ->
+                                                val q = if (!st.priceCustom) PricingCatalog.quote(m, st.baseUrl) else null
+                                                st.copy(
+                                                    chatModel = m,
+                                                    liteModel = if (st.liteModel == st.chatModel || st.liteModel.isBlank()) m else st.liteModel,
+                                                    priceInPerM = q?.inPerM ?: st.priceInPerM,
+                                                    priceOutPerM = q?.outPerM ?: st.priceOutPerM
+                                                )
+                                            }
                                             testResult = null
                                         }
                                         .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -198,7 +208,12 @@ fun ApiSetupScreen(onBack: (() -> Unit)? = null) {
                 Column {
                     YuwenTextField(s.baseUrl, { v -> SettingsRepo.updateSettings { it.copy(baseUrl = v.trim()) } }, label = "Base URL（不带 /chat/completions）", singleLine = true)
                     Spacer(Modifier.height(10.dp))
-                    YuwenTextField(s.chatModel, { v -> SettingsRepo.updateSettings { it.copy(chatModel = v.trim()) } }, label = "主模型（建议支持看图）", singleLine = true)
+                    YuwenTextField(s.chatModel, { v ->
+                        SettingsRepo.updateSettings { st ->
+                            val q = if (!st.priceCustom) PricingCatalog.quote(v.trim(), st.baseUrl) else null
+                            st.copy(chatModel = v.trim(), priceInPerM = q?.inPerM ?: st.priceInPerM, priceOutPerM = q?.outPerM ?: st.priceOutPerM)
+                        }
+                    }, label = "主模型（建议支持看图）", singleLine = true)
                     Spacer(Modifier.height(10.dp))
                     YuwenTextField(s.liteModel, { v -> SettingsRepo.updateSettings { it.copy(liteModel = v.trim()) } }, label = "后台杂活模型（留空跟随主模型）", singleLine = true)
                     Spacer(Modifier.height(10.dp))
@@ -218,11 +233,33 @@ fun ApiSetupScreen(onBack: (() -> Unit)? = null) {
             }
         }
 
-        SectionHeader("", "计费单价（元/百万 Token）")
+        SectionHeader("", "计费单价（自动按当前模型填入）")
         GlassSurface {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                YuwenTextField(s.priceInPerM.toString(), { v -> v.toDoubleOrNull()?.let { n -> SettingsRepo.updateSettings { it.copy(priceInPerM = n.coerceAtLeast(0.0)) } } }, label = "输入单价", modifier = Modifier.weight(1f), singleLine = true)
-                YuwenTextField(s.priceOutPerM.toString(), { v -> v.toDoubleOrNull()?.let { n -> SettingsRepo.updateSettings { it.copy(priceOutPerM = n.coerceAtLeast(0.0)) } } }, label = "输出单价", modifier = Modifier.weight(1f), singleLine = true)
+            Column {
+                val q = PricingCatalog.quote(s.chatModel, s.baseUrl)
+                if (!s.priceCustom && q != null) {
+                    Text("输入 ¥${fmtPrice(q.inPerM)} · 输出 ¥${fmtPrice(q.outPerM)} / 百万 Token", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = p.ink)
+                    Spacer(Modifier.height(4.dp))
+                    Text("${q.label} · 已自动填入，换模型自动更新${if (q.note.isNotBlank()) "。${q.note}" else ""}", fontSize = 12.sp, color = p.sub, lineHeight = 18.sp)
+                } else if (!s.priceCustom) {
+                    Text("当前型号暂未收录固定官方单价（自定义接口或 ep- 接入点）", fontSize = 13.sp, color = p.sub, lineHeight = 18.sp)
+                }
+                ToggleRow("手动自定义单价", "一般不用开；默认由 App 按官方价自动计算 Token 花费", s.priceCustom) { on ->
+                    SettingsRepo.updateSettings { st ->
+                        val qq = PricingCatalog.quote(st.chatModel, st.baseUrl)
+                        st.copy(
+                            priceCustom = on,
+                            priceInPerM = if (!on && qq != null) qq.inPerM else st.priceInPerM,
+                            priceOutPerM = if (!on && qq != null) qq.outPerM else st.priceOutPerM
+                        )
+                    }
+                }
+                if (s.priceCustom) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        YuwenTextField(s.priceInPerM.toString(), { v -> v.toDoubleOrNull()?.let { n -> SettingsRepo.updateSettings { it.copy(priceInPerM = n.coerceAtLeast(0.0)) } } }, label = "输入单价", modifier = Modifier.weight(1f), singleLine = true)
+                        YuwenTextField(s.priceOutPerM.toString(), { v -> v.toDoubleOrNull()?.let { n -> SettingsRepo.updateSettings { it.copy(priceOutPerM = n.coerceAtLeast(0.0)) } } }, label = "输出单价", modifier = Modifier.weight(1f), singleLine = true)
+                    }
+                }
             }
         }
 
@@ -247,7 +284,10 @@ fun ApiSetupScreen(onBack: (() -> Unit)? = null) {
                                 ) {
                                     Text(m.id + if (m.visionHint) "  ★" else "", modifier = Modifier.weight(1f), fontSize = 12.sp, maxLines = 2)
                                     TextButton(onClick = {
-                                        SettingsRepo.updateSettings { it.copy(chatModel = m.id) }
+                                        SettingsRepo.updateSettings { st ->
+                                            val q = if (!st.priceCustom) PricingCatalog.quote(m.id, st.baseUrl) else null
+                                            st.copy(chatModel = m.id, priceInPerM = q?.inPerM ?: st.priceInPerM, priceOutPerM = q?.outPerM ?: st.priceOutPerM)
+                                        }
                                         modelList = null
                                     }) { Text("主模型", fontSize = 11.sp, color = p.accent) }
                                     TextButton(onClick = {
@@ -265,6 +305,8 @@ fun ApiSetupScreen(onBack: (() -> Unit)? = null) {
         }
     }
 }
+
+private fun fmtPrice(v: Double): String = if (v == v.toLong().toDouble()) v.toLong().toString() else "%.2f".format(v).trimEnd('0').trimEnd('.')
 
 @Composable
 private fun FlowRowSpaced(content: @Composable () -> Unit) {
