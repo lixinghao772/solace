@@ -7,11 +7,10 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.*
@@ -23,7 +22,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -243,8 +241,6 @@ fun GlassLabScreen(onBack: (() -> Unit)? = null) {
 @Composable
 fun GlassSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit, valueLabel: String) {
     val p = LocalPalette.current
-    val thumbR = with(LocalDensity.current) { 9.dp.toPx() }
-    val borderPx = with(LocalDensity.current) { 0.8.dp.toPx() }
     val hairline = p.hairline
     val ink = p.ink
     val sub = p.sub
@@ -259,43 +255,33 @@ fun GlassSlider(label: String, value: Float, range: ClosedFloatingPointRange<Flo
             )
         }
         Spacer(Modifier.height(2.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(28.dp)
-                .pointerInput(range, thumbR) {
-                    fun toValue(x: Float): Float {
-                        val usable = (size.width - thumbR * 2).coerceAtLeast(1f)
-                        val f = ((x - thumbR) / usable).coerceIn(0f, 1f)
-                        return range.start + f * (range.endInclusive - range.start)
-                    }
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        onChange(toValue(down.position.x))
-                        down.consume()
-                        val id = down.id
-                        while (true) {
-                            val ev = awaitPointerEvent()
-                            val c = ev.changes.firstOrNull { it.id == id } ?: break
-                            if (!c.pressed) break
-                            onChange(toValue(c.position.x))
-                            c.consume()
+        // Native Material3 Slider arbitrates horizontal drag vs vertical scroll via touch slop:
+        // vertical swipes hand off to the parent scroll container without changing the value.
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onChange,
+            modifier = Modifier.fillMaxWidth(),
+            valueRange = range,
+            thumb = {
+                Box(
+                    Modifier
+                        .size(20.dp)
+                        .background(Color.White, CircleShape)
+                        .border(0.8.dp, Color(0xFF111114).copy(alpha = 0.2f), CircleShape)
+                )
+            },
+            track = { state ->
+                val frac = ((state.value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
+                Box(Modifier.fillMaxWidth().height(4.dp)) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val cy = size.height / 2
+                        drawLine(hairline, Offset(0f, cy), Offset(size.width, cy), strokeWidth = size.height, cap = StrokeCap.Round)
+                        if (frac > 0.001f) {
+                            drawLine(ink, Offset(0f, cy), Offset(size.width * frac, cy), strokeWidth = size.height, cap = StrokeCap.Round)
                         }
                     }
                 }
-        ) {
-            val frac = ((value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
-            Canvas(Modifier.fillMaxSize()) {
-                val cy = size.height / 2
-                val leftX = thumbR
-                val rightX = size.width - thumbR
-                val w = (rightX - leftX).coerceAtLeast(1f)
-                drawLine(hairline, Offset(leftX, cy), Offset(rightX, cy), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
-                drawLine(ink, Offset(leftX, cy), Offset(leftX + w * frac, cy), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
-                val cx = leftX + w * frac
-                drawCircle(Color.White, radius = thumbR, center = Offset(cx, cy))
-                drawCircle(Color(0xFF111114).copy(alpha = 0.2f), radius = thumbR, center = Offset(cx, cy), style = Stroke(width = borderPx))
             }
-        }
+        )
     }
 }
