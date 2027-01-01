@@ -1,5 +1,5 @@
 const GITHUB_AUTHOR = 'https://github.com/chenling-ucas';
-const GITHUB_REPO = '';
+const GITHUB_REPO = 'https://github.com/lixinghao772/solace';
 
 document.querySelectorAll('[data-gh]').forEach(a => { a.href = GITHUB_REPO || GITHUB_AUTHOR; });
 document.querySelectorAll('[data-gh-repo]').forEach(a => { a.href = GITHUB_REPO || (GITHUB_AUTHOR + '?tab=repositories'); });
