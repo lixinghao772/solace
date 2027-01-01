@@ -43,6 +43,9 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
@@ -84,66 +87,52 @@ fun Modifier.yuwenGlass(
     tintAlphaOverride: Float? = null,
     shadowRadius: Dp = 16.dp,
     highlightBoost: Float = 1f,
-    isBubble: Boolean = false
+    isBubble: Boolean = false,
+    refractBackdrop: Boolean = false
 ): Modifier {
     val p = LocalPalette.current
     val s = SettingsRepo.settings.value
     val strength = s.glassStrength.coerceIn(0f, 1f)
     val baseTint = tint ?: p.glassTint
 
-    if (backdrop == null || strength < 0.03f) {
-        val solidBg = if (tint != null) tint else baseTint
-        return this.shadow(if (p.isDark) 0.dp else 1.dp, shape, clip = false)
-            .background(solidBg, shape)
-            .border(0.8.dp, p.hairline.copy(alpha = 0.9f), shape)
+    if (refractBackdrop && backdrop != null && strength >= 0.03f) {
+        val blurPx = (s.glassBlur * 0.5f * strength).coerceIn(0f, 8f).dp
+        val refH = (s.glassRefraction * 0.28f * strength).coerceIn(4f, 18f).dp
+        val refA = (s.glassRefraction * 0.38f * strength).coerceIn(6f, 28f).dp
+        val barAlpha = tintAlphaOverride ?: if (p.isDark) 0.28f else 0.14f
+        return this.drawBackdrop(
+            backdrop = backdrop,
+            shape = { shape },
+            effects = {
+                if (blurPx > 0.5.dp) blur(blurPx.toPx())
+                lens(refractionHeight = refH.toPx(), refractionAmount = refA.toPx(), depthEffect = s.glassDepth, chromaticAberration = s.glassChromatic)
+            },
+            highlight = { Highlight.Default.copy(alpha = (0.88f * highlightBoost).coerceIn(0f, 1f)) },
+            innerShadow = { InnerShadow(2.dp, DpOffset(0.dp, (-1).dp), Color.White, if (p.isDark) 0.12f else 0.22f) },
+            shadow = { Shadow(radius = shadowRadius.coerceAtMost(14.dp), offset = DpOffset(0.dp, 1.5.dp), color = Color.Black.copy(alpha = if (p.isDark) 0.30f else 0.06f)) },
+            onDrawSurface = { drawRect(baseTint.copy(alpha = barAlpha.coerceIn(0f, 0.92f))) }
+        )
     }
 
-    // 玻璃模式：对齐 Kyant0 官方 LiquidButton / LiquidBottomTabs 参数——低模糊保留底图纹理 + 大透镜边缘折射
-    val baseAlpha = when {
-        tintAlphaOverride != null -> tintAlphaOverride
-        isBubble && tint != null -> lerp(0.42f, s.glassTintAlpha.coerceIn(0.03f, 0.35f) + 0.08f, strength).let { if (p.isDark) it + 0.22f else it }
-        else -> lerp(0.32f, s.glassTintAlpha.coerceIn(0.02f, 0.6f), strength).let { if (p.isDark) it + 0.12f else it }
+    val topAlpha = when {
+        tintAlphaOverride != null && tintAlphaOverride >= 0.6f -> tintAlphaOverride
+        isBubble && tint != null -> lerp(0.54f, 0.78f, (1f - strength * 0.3f).coerceIn(0f, 1f))
+        tintAlphaOverride != null -> (tintAlphaOverride + 0.28f).coerceIn(0.18f, 0.96f)
+        else -> lerp(0.46f, 0.28f, strength).let { if (p.isDark) it + 0.08f else it }
     }
-    val blurDp = (s.glassBlur * (0.5f + 0.5f * strength)).dp
-    val ref = (s.glassRefraction * (0.45f + 0.55f * strength)).coerceAtLeast(0f)
-    val refH = (ref * 1.1f).dp
-    val refA = (ref * 1.35f).dp
-
-    return this.drawBackdrop(
-        backdrop = backdrop,
-        shape = { shape },
-        effects = {
-            vibrancy()
-            if (blurDp > 0.5.dp) blur(blurDp.toPx())
-            if (refH > 0.5.dp && refA > 0.5.dp) {
-                lens(
-                    refractionHeight = refH.toPx(),
-                    refractionAmount = refA.toPx(),
-                    depthEffect = s.glassDepth,
-                    chromaticAberration = s.glassChromatic
-                )
-            }
-        },
-        highlight = { Highlight.Default.copy(alpha = (0.95f * highlightBoost).coerceIn(0f, 1f)) },
-        innerShadow = {
-            InnerShadow(
-                3.dp,
-                DpOffset(0.dp, (-1).dp),
-                Color.White,
-                if (p.isDark) 0.14f else 0.26f
-            )
-        },
-        shadow = {
-            Shadow(
-                radius = shadowRadius.coerceAtMost(16.dp),
-                offset = DpOffset(0.dp, 1.5.dp),
-                color = Color.Black.copy(alpha = if (p.isDark) 0.30f else 0.05f * strength)
-            )
-        },
-        onDrawSurface = {
-            drawRect(baseTint.copy(alpha = baseAlpha.coerceIn(0f, 0.96f)))
-        }
+    val solidOverride = tintAlphaOverride != null && tintAlphaOverride >= 0.6f
+    val midAlpha: Float = if (solidOverride) tintAlphaOverride!! else (topAlpha * 0.58f).coerceIn(0.10f, 0.9f)
+    val botAlpha: Float = if (solidOverride) tintAlphaOverride!! else (topAlpha * 0.85f + s.glassTintAlpha * 0.5f).coerceIn(0.16f, 0.95f)
+    val fillBrush = Brush.verticalGradient(listOf(baseTint.copy(alpha = topAlpha), baseTint.copy(alpha = midAlpha), baseTint.copy(alpha = botAlpha)))
+    val rimBrush = if (p.isDark) Brush.linearGradient(
+        listOf(Color.White.copy(alpha = 0.40f), Color(0xFF9CC0FF).copy(alpha = 0.22f), Color.White.copy(alpha = 0.28f))
+    ) else Brush.linearGradient(
+        listOf(Color.White.copy(alpha = 0.98f), Color(0xFF8EB6EC).copy(alpha = 0.76f), Color.White.copy(alpha = 0.95f), Color(0xFFE8C7D9).copy(alpha = 0.45f))
     )
+    var m = this
+    val sh = shadowRadius.coerceIn(0.dp, 7.dp)
+    if (sh > 0.dp) m = m.shadow(sh, shape, clip = false, ambientColor = Color(0x1A0B1B34), spotColor = Color(0x240B1B34))
+    return m.background(fillBrush, shape).border(if (isBubble) 0.7.dp else 0.9.dp, rimBrush, shape)
 }
 
 @Composable
@@ -157,6 +146,7 @@ fun GlassSurface(
     backdropOverride: Backdrop? = null,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     contentAlignment: Alignment = Alignment.TopStart,
+    refractBackdrop: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val s = SettingsRepo.settings.value
@@ -166,7 +156,7 @@ fun GlassSurface(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed && onClick != null) 0.965f else 1f, spring(dampingRatio = 0.62f, stiffness = 620f), label = "pressScale")
-    var m = modifier.graphicsLayer { scaleX = scale; scaleY = scale }.yuwenGlass(backdrop, realShape, tint, tintAlphaOverride, shadowRadius).border(0.6.dp, if (p.isDark) Color.White.copy(alpha = 0.12f) else Color(0xFFE1E6EE), realShape)
+    var m = modifier.graphicsLayer { scaleX = scale; scaleY = scale }.yuwenGlass(backdrop, realShape, tint, tintAlphaOverride, shadowRadius, refractBackdrop = refractBackdrop)
     if (onClick != null) m = m.clickable(interactionSource = interaction, indication = null, onClick = onClick)
     Box(modifier = m.padding(contentPadding), contentAlignment = contentAlignment, content = content)
 }
@@ -198,9 +188,7 @@ fun SolidButton(
     Box(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(shape)
-            .background(bg)
-            .then(if (accent) Modifier else Modifier.border(0.9.dp, p.hairline, shape))
+            .then(if (accent) Modifier.clip(shape).background(bg) else Modifier.yuwenGlass(LocalBackdrop.current, shape, tint = p.surface, tintAlphaOverride = 0.14f, shadowRadius = 5.dp))
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .padding(horizontal = if (small) 13.dp else 18.dp, vertical = if (small) 9.dp else 12.dp),
         contentAlignment = Alignment.Center
@@ -279,7 +267,7 @@ fun YuwenTextField(
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(if (SettingsRepo.settings.value.glassStrength > 0.03f) Modifier.yuwenGlass(LocalBackdrop.current, RoundedCornerShape(14.dp), tint = p.surface, tintAlphaOverride = 0.12f, shadowRadius = 3.dp) else Modifier),
             placeholder = { if (placeholder.isNotBlank()) Text(placeholder, color = p.faint, fontSize = 13.sp) },
             singleLine = singleLine,
             minLines = minLines,
@@ -289,12 +277,13 @@ fun YuwenTextField(
             shape = RoundedCornerShape(14.dp),
             textStyle = LocalTextStyle.current.copy(color = p.ink, fontSize = 14.sp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = p.surface,
-                unfocusedContainerColor = p.surface,
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+                disabledContainerColor = Color.Transparent,
                 focusedTextColor = p.ink,
                 unfocusedTextColor = p.ink,
-                focusedBorderColor = p.ink,
-                unfocusedBorderColor = p.hairline,
+                focusedBorderColor = Color.Transparent,
+                unfocusedBorderColor = Color.Transparent,
                 cursorColor = p.ink
             )
         )
@@ -304,11 +293,12 @@ fun YuwenTextField(
 @Composable
 fun InfoBanner(text: String, warning: Boolean = false, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    Box(
-        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(if (warning) p.warningBg else p.accentSoft.copy(alpha = 0.55f))
-            .border(0.8.dp, if (warning) p.warningInk.copy(alpha = 0.25f) else p.hairline, RoundedCornerShape(14.dp))
-            .padding(12.dp)
+    GlassSurface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        tint = if (warning) p.warningBg else p.glassTint,
+        tintAlphaOverride = if (warning) 0.72f else 0.30f,
+        contentPadding = PaddingValues(12.dp)
     ) {
         Text(text, color = if (warning) p.warningInk else p.ink, fontSize = 12.5.sp, lineHeight = 19.sp)
     }
@@ -348,25 +338,39 @@ fun ScreenScaffold(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val p = LocalPalette.current
-    Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+    val contentBg = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
+    val outerBg = LocalBackdrop.current
+    val baseBg = outerBg ?: contentBg
+    val headBg = rememberCombinedBackdrop(baseBg, contentBg)
+    Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+        Box(modifier = Modifier.fillMaxSize().layerBackdrop(contentBg)) {
+            Column(
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Spacer(Modifier.height(68.dp))
+                content()
+                Spacer(Modifier.height(110.dp))
+            }
+        }
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .yuwenGlass(headBg, RoundedCornerShape(24.dp), tint = p.surface, tintAlphaOverride = if (p.isDark) 0.34f else 0.18f, shadowRadius = 10.dp, refractBackdrop = true)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (onBack != null) {
-                GlassIconButton(icon = androidx.compose.material.icons.Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回", onClick = onBack, size = 40.dp)
+                GlassIconButton(icon = androidx.compose.material.icons.Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回", onClick = onBack, size = 36.dp)
                 Spacer(Modifier.width(10.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, color = p.ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (trailing != null) Row(content = trailing)
         }
-        Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            content = content
-        )
     }
 }
 
@@ -382,10 +386,9 @@ fun YuwenSegmented(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(p.accentSoft)
-            .padding(3.dp)
             .height(40.dp)
+            .yuwenGlass(LocalBackdrop.current, RoundedCornerShape(12.dp), tint = p.surface, tintAlphaOverride = 0.12f, shadowRadius = 4.dp)
+            .padding(3.dp)
     ) {
         val segW = (maxWidth - 6.dp) / n
         val animOffset by animateDpAsState(

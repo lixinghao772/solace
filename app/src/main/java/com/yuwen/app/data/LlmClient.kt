@@ -129,33 +129,48 @@ object LlmClient {
         val body = JSONObject()
             .put("model", model)
             .put("messages", arr)
-            .put("max_tokens", maxTokens)
+            .put("max_tokens", if (model.startsWith("glm-5")) maxOf(maxTokens, 3072) else maxTokens)
             .put("stream", stream)
 
         when {
             base.contains("aliyuncs.com") -> {
                 body.put("temperature", temperature)
-                if (disableThinking) body.put("enable_thinking", false)
+                if (disableThinking || !mLow.contains("max")) body.put("enable_thinking", false)
             }
             base.contains("bigmodel.cn") || base.contains("z.ai") -> {
                 body.put("temperature", temperature)
-                if (disableThinking) body.put("thinking", JSONObject().put("type", "disabled"))
+                if (mLow.startsWith("glm-5")) {
+                    // GLM-5.x 官方仅允许 thinking.type=enabled，reasoning_effort 支持 low/high/max
+                    body.put("thinking", JSONObject().put("type", "enabled").put("clear_thinking", true))
+                    body.put("reasoning_effort", "low")
+                } else if (disableThinking) {
+                    body.put("thinking", JSONObject().put("type", "disabled"))
+                }
             }
-            base.contains("moonshot") || mLow in listOf("kimi-k3.2-flash", "kimi-k3.1-pro", "kimi-k3") -> {
-                // Kimi K3 官方锁定 temperature=1.0、top_p=0.95，显式传其他值会报 400，故不携带
-                if (mLow.startsWith("kimi-k3")) body.put("reasoning_effort", "low")
+            base.contains("moonshot") || mLow.startsWith("kimi-") -> {
+                if (mLow.startsWith("kimi-k3")) body.put("reasoning_effort", "low") else body.put("temperature", temperature)
             }
             base.contains("deepseek.com") || mLow in listOf("deepseek-flash", "deepseek-v4-pro", "deepseek-chat") -> {
                 body.put("temperature", temperature)
                 if (disableThinking || mLow == "deepseek-flash") body.put("thinking", JSONObject().put("type", "disabled"))
             }
-            base.contains("tencentmaas") || mLow in listOf("hy4-flash", "hy4", "hy3") -> {
+            base.contains("tencentmaas") -> {
                 body.put("temperature", temperature)
-                if (disableThinking || mLow in listOf("hy4-flash", "hy4")) body.put("thinking", JSONObject().put("type", "disabled"))
+                if (!mLow.contains("role") && (disableThinking || mLow == "hy4-flash" || mLow == "hy4")) {
+                    body.put("thinking", JSONObject().put("type", "disabled"))
+                }
+            }
+            base.contains("volces.com") || mLow.startsWith("doubao-") -> {
+                body.put("temperature", temperature)
+                if (!mLow.contains("character")) body.put("thinking", JSONObject().put("type", "disabled"))
             }
             base.contains("generativelanguage") -> {
                 body.put("temperature", temperature)
                 if (disableThinking) body.put("reasoning_effort", "low")
+            }
+            base.contains("siliconflow") -> {
+                body.put("temperature", temperature)
+                if (mLow.contains("deepseek-v4")) body.put("thinking", JSONObject().put("type", "disabled"))
             }
             else -> body.put("temperature", temperature)
         }
@@ -194,7 +209,6 @@ object LlmClient {
                 for (i in 0 until ca.length()) sb.append(ca.optJSONObject(i)?.optString("text").orEmpty())
                 content = sb.toString()
             }
-            if (content.isBlank()) content = msg.optString("reasoning_content", "")
             if (content.isBlank()) throw IllegalStateException("模型返回了空内容，可能是思考模式占满 max_tokens 或被内容安全拦截。请重试或更换模型。")
 
             val usage = root.optJSONObject("usage")
@@ -297,18 +311,18 @@ object LlmClient {
     /** 已知纯文本型号（这些跳过看图测试，文字通过即算可用）。 */
     private fun isLikelyTextOnly(model: String): Boolean {
         val m = model.lowercase()
-        return m in listOf("hy4-flash", "hy4", "hy3", "deepseek-v4-pro", "glm-4.7-flash") ||
-            m.endsWith("/deepseek-v3.2") || m.contains("deepseek-r1")
+        return m in listOf("deepseek-v4-pro", "glm-5.3", "glm-5.2") ||
+            m.endsWith("/glm-5.3") || m.contains("deepseek-r1")
     }
 
     suspend fun testConnection(settings: AppSettings, apiKey: String): Result<String> {
-        val t1 = chat(settings, apiKey, listOf(LlmTurn("user", "只回复两个字：在的")), useLite = false, temperature = 0.6, maxTokens = 256, disableThinking = true)
+        val t1 = chat(settings, apiKey, listOf(LlmTurn("user", "只回复两个字：在的")), useLite = false, temperature = 0.6, maxTokens = 1024, disableThinking = true)
         if (t1.isFailure) return Result.failure(t1.exceptionOrNull()!!)
         if (isLikelyTextOnly(settings.chatModel)) {
             return Result.success("✓ 文字对话正常：${t1.getOrThrow().text.take(30)}\n当前型号为纯文本模型：日常聊天和自动回复没问题，发图/陪看需换带视觉的型号。")
         }
         val img = makeTestImageB64()
-        val t2 = chat(settings, apiKey, listOf(LlmTurn("user", "这张图的大背景色和中间圆点颜色分别是什么？用一句话回答。", listOf(img))), useLite = false, temperature = 0.3, maxTokens = 256, disableThinking = true)
+        val t2 = chat(settings, apiKey, listOf(LlmTurn("user", "这张图的大背景色和中间圆点颜色分别是什么？用一句话回答。", listOf(img))), useLite = false, temperature = 0.3, maxTokens = 1024, disableThinking = true)
         return t2.fold(
             onSuccess = { r -> Result.success("✓ 文字对话正常：${t1.getOrThrow().text.take(30)}\n✓ 图片识别正常：${r.text.take(80)}") },
             onFailure = { e -> Result.success("✓ 文字对话正常：${t1.getOrThrow().text.take(30)}\n! 看图测试未通过（该模型可能不支持图片输入）：文字聊天与自动回复可直接用，发图/陪看前请换视觉型号。\n${e.message?.take(120)}") }

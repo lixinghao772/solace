@@ -32,11 +32,11 @@ data class YuwenPalette(
 
 val PALETTES = listOf(
     YuwenPalette(
-        name = "Ins 浅灰白",
-        canvas = Color(0xFFF2F2F5), surface = Color(0xFFFFFFFF), glassTint = Color(0xFFFFFFFF),
+        name = "纯白液态玻璃",
+        canvas = Color(0xFFFFFFFF), surface = Color(0xFFFFFFFF), glassTint = Color(0xFFFFFFFF),
         ink = Color(0xFF111114), sub = Color(0xFF73737B), faint = Color(0xFFA8A8B0),
         accent = Color(0xFF111114), accentSoft = Color(0xFFECECEF),
-        hairline = Color(0xFFE5E5EA), userBubble = Color(0xFFE8E8EE), userInk = Color(0xFF111114),
+        hairline = Color(0xFFE5E5EA), userBubble = Color(0xFFDCEBFF), userInk = Color(0xFF111114),
         taBubble = Color(0xFFFFFFFF), warningBg = Color(0xFFFDEBEC), warningInk = Color(0xFFC93B3B), isDark = false
     ),
     YuwenPalette(
@@ -44,7 +44,7 @@ val PALETTES = listOf(
         canvas = Color(0xFF000000), surface = Color(0xFF1C1C1E), glassTint = Color(0xFF1C1C1E),
         ink = Color(0xFFF5F5F7), sub = Color(0xFF98989F), faint = Color(0xFF636366),
         accent = Color(0xFFF5F5F7), accentSoft = Color(0xFF262628),
-        hairline = Color(0xFF2C2C2E), userBubble = Color(0xFFECECF1), userInk = Color(0xFF111114),
+        hairline = Color(0xFF2C2C2E), userBubble = Color(0xFFDCEBFF), userInk = Color(0xFF111114),
         taBubble = Color(0xFF1C1C1E), warningBg = Color(0xFF2D1B1D), warningInk = Color(0xFFFF9E96), isDark = true
     ),
     YuwenPalette(
@@ -52,7 +52,7 @@ val PALETTES = listOf(
         canvas = Color(0xFFFFFFFF), surface = Color(0xFFF7F7F9), glassTint = Color(0xFFFFFFFF),
         ink = Color(0xFF111114), sub = Color(0xFF73737B), faint = Color(0xFFA8A8B0),
         accent = Color(0xFF111114), accentSoft = Color(0xFFEFEFF3),
-        hairline = Color(0xFFEDEDF0), userBubble = Color(0xFFEFEFf2), userInk = Color(0xFF111114),
+        hairline = Color(0xFFEDEDF0), userBubble = Color(0xFFDCEBFF), userInk = Color(0xFF111114),
         taBubble = Color(0xFFF7F7F9), warningBg = Color(0xFFFDEBEC), warningInk = Color(0xFFC93B3B), isDark = false
     ),
     YuwenPalette(
@@ -60,7 +60,7 @@ val PALETTES = listOf(
         canvas = Color(0xFF121214), surface = Color(0xFF1E1E22), glassTint = Color(0xFF2A2A30),
         ink = Color(0xFFF2F2F5), sub = Color(0xFF9A9AA2), faint = Color(0xFF66666E),
         accent = Color(0xFFF2F2F5), accentSoft = Color(0xFF2A2A2E),
-        hairline = Color(0xFF2E2E34), userBubble = Color(0xFF2E2E34), userInk = Color(0xFFFFFFFF),
+        hairline = Color(0xFF2E2E34), userBubble = Color(0xFF2B3B52), userInk = Color(0xFFFFFFFF),
         taBubble = Color(0xFF1E1E22), warningBg = Color(0xFF2D1B1D), warningInk = Color(0xFFFF9E96), isDark = true
     )
 )

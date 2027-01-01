@@ -127,6 +127,7 @@ fun ChatScreen(charId: String, onBack: () -> Unit) {
     var editText by remember { mutableStateOf("") }
 
     var showTopMenu by remember { mutableStateOf(false) }
+    var confirmClearChat by remember { mutableStateOf(false) }
     var showBgDialog by remember { mutableStateOf(false) }
     var showStickerPanel by remember { mutableStateOf(false) }
     var expandedThoughts by remember { mutableStateOf(setOf<String>()) }
@@ -506,7 +507,7 @@ fun ChatScreen(charId: String, onBack: () -> Unit) {
                     items(messages, key = { it.id }) { m ->
                         Column(modifier = Modifier.fillMaxWidth()) {
                             if (m.role == "notice" || m.kind == "notice") {
-                                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp).clip(RoundedCornerShape(14.dp)).background(p.warningBg).padding(12.dp)) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp).yuwenGlass(LocalBackdrop.current, RoundedCornerShape(14.dp), tint = p.warningBg, tintAlphaOverride = 0.72f, shadowRadius = 3.dp)) {
                                     Text(m.text, color = p.warningInk, fontSize = 12.sp, lineHeight = 18.sp)
                                     Spacer(Modifier.height(8.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -640,7 +641,7 @@ fun ChatScreen(charId: String, onBack: () -> Unit) {
                 .padding(horizontal = 12.dp, vertical = 8.dp)
                 .fillMaxWidth()
                 .height(50.dp)
-                .yuwenGlass(chatBarBackdrop, RoundedCornerShape(25.dp), tint = p.surface, tintAlphaOverride = if (p.isDark) 0.30f else 0.14f, shadowRadius = 14.dp)
+                .yuwenGlass(chatBarBackdrop, RoundedCornerShape(25.dp), tint = p.surface, tintAlphaOverride = if (p.isDark) 0.30f else 0.14f, shadowRadius = 14.dp, refractBackdrop = true)
                 .padding(horizontal = 4.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -662,6 +663,7 @@ fun ChatScreen(charId: String, onBack: () -> Unit) {
                 }
                 DropdownMenu(expanded = showTopMenu, onDismissRequest = { showTopMenu = false }) {
                     DropdownMenuItem(text = { Text("聊天背景") }, onClick = { showTopMenu = false; showBgDialog = true })
+                    DropdownMenuItem(text = { Text("清空当前聊天记录") }, onClick = { confirmClearChat = true })
                     DropdownMenuItem(text = { Text("角色详情与设定") }, onClick = { showTopMenu = false; Nav.go("char_detail", charId) })
                     DropdownMenuItem(text = { Text("记忆库与滚动摘要") }, onClick = { showTopMenu = false; Nav.go("memory", charId) })
                     DropdownMenuItem(text = { Text("TA 的日记") }, onClick = { showTopMenu = false; Nav.go("diary", charId) })
@@ -674,6 +676,24 @@ fun ChatScreen(charId: String, onBack: () -> Unit) {
                     DropdownMenuItem(text = { Text("Token 小票") }, onClick = { showTopMenu = false; showReceipt = !showReceipt })
                 }
             }
+        }
+
+        if (confirmClearChat) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { confirmClearChat = false },
+                title = { Text("清空当前聊天记录？", fontWeight = FontWeight.SemiBold) },
+                text = { Text("只删除聊天消息，保留角色人设与已学记忆。") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        SettingsRepo.db.clearMessages(charId)
+                        msgTick++
+                        SettingsRepo.bumpData()
+                        confirmClearChat = false
+                        SettingsRepo.toastMessage.value = "已清空当前聊天记录"
+                    }) { Text("清空", color = p.warningInk) }
+                },
+                dismissButton = { TextButton(onClick = { confirmClearChat = false }) { Text("取消") } }
+            )
         }
 
         if (showReceipt) {
@@ -760,7 +780,7 @@ fun ChatScreen(charId: String, onBack: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .yuwenGlass(chatBarBackdrop, RoundedCornerShape(28.dp), tint = p.surface, tintAlphaOverride = if (p.isDark) 0.32f else 0.16f, shadowRadius = 16.dp)
+                    .yuwenGlass(chatBarBackdrop, RoundedCornerShape(28.dp), tint = p.surface, tintAlphaOverride = if (p.isDark) 0.32f else 0.16f, shadowRadius = 16.dp, refractBackdrop = true)
                     .padding(horizontal = 4.dp, vertical = 3.dp)
             ) {
                 IconButton(onClick = { showStickerPanel = !showStickerPanel }, modifier = Modifier.size(36.dp)) {

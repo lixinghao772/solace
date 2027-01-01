@@ -14,8 +14,8 @@ android {
         applicationId = "com.yuwen.warm"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
         vectorDrawables { useSupportLibrary = true }
         ndk {
             // arm64-v8a 给真机；x86_64 给电脑模拟器调试，避免打包 32 位冗余原生库

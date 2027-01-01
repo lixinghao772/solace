@@ -74,8 +74,8 @@ fun ApiSetupScreen(onBack: (() -> Unit)? = null) {
                                             baseUrl = if (preset.baseUrl.isNotBlank()) preset.baseUrl else st.baseUrl,
                                             chatModel = preset.chatModel.ifBlank { st.chatModel },
                                             liteModel = preset.liteModel.ifBlank { st.liteModel },
-                                            priceInPerM = if (preset.kind == ProviderKind.ZHIPU) 0.0 else st.priceInPerM,
-                                            priceOutPerM = if (preset.kind == ProviderKind.ZHIPU) 0.0 else st.priceOutPerM
+                                            priceInPerM = st.priceInPerM,
+                                            priceOutPerM = st.priceOutPerM
                                         )
                                     }
                                     testResult = null
@@ -131,11 +131,10 @@ fun ApiSetupScreen(onBack: (() -> Unit)? = null) {
                         FlowRowSpaced() {
                             currentPreset.chatModels.forEach { m ->
                                 val active = s.chatModel == m
-                                val textOnly = m in listOf("hy4-flash", "hy4", "hy-role", "deepseek-v4-pro")
+                                val textOnly = m in listOf("deepseek-v4-pro", "glm-5.3", "glm-5.2")
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(if (active) p.ink else p.accentSoft.copy(alpha = 0.7f))
+                                        .then(if (active) Modifier.clip(RoundedCornerShape(12.dp)).background(p.ink) else Modifier.yuwenGlass(LocalBackdrop.current, RoundedCornerShape(12.dp), tintAlphaOverride = 0.12f, shadowRadius = 2.dp))
                                         .clickable {
                                             SettingsRepo.updateSettings { st -> st.copy(chatModel = m, liteModel = if (st.liteModel == st.chatModel || st.liteModel.isBlank()) m else st.liteModel) }
                                             testResult = null

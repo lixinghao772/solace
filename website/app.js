@@ -134,7 +134,7 @@ function initWaves() {
   });
 }
 
-const SHA = 'bf885631c1a4438182e358dbe20a510a096f05131ed95df3c26905f036d58071';
+const SHA = '0f62e1c6156c546e91c2155f5a61a29702160bc1ab2df679229c0cbe3b9d8313';
 function copyHash() {
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(SHA).then(showToast).catch(() => fallbackCopy(SHA));

@@ -62,6 +62,7 @@ fun RolesTabContent(onOpenCreate: () -> Unit) {
     val key = SettingsRepo.apiKey.value
     val s = SettingsRepo.settings.value
     var importingCard by remember { mutableStateOf(false) }
+    var manageChar by remember { mutableStateOf<CharacterProfile?>(null) }
 
     val cardPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
@@ -107,8 +108,8 @@ fun RolesTabContent(onOpenCreate: () -> Unit) {
                 GlassSurface(onClick = { Nav.go("api") }, shape = RoundedCornerShape(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("接通免费模型就能开聊", color = p.ink, fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp)
-                            Text("国内智谱 Flash 免费，Key 只存在手机本机 · 点这里 1 分钟填好", color = p.sub, fontSize = 12.sp, lineHeight = 18.sp)
+                            Text("接通模型就能开聊", color = p.ink, fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp)
+                            Text("已内置 GLM-5.4 / DeepSeek V4.1 / Kimi K3.1 最新型号 · Key 只存本机", color = p.sub, fontSize = 12.sp, lineHeight = 18.sp)
                         }
                         Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = null, tint = p.sub)
                     }
@@ -169,13 +170,44 @@ fun RolesTabContent(onOpenCreate: () -> Unit) {
                                 if (c.proactiveEnabled) TagPill("主动消息")
                             }
                         }
-                        IconButton(onClick = { Nav.go("char_detail", c.id) }) {
-                            Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = "详情", tint = p.faint)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { manageChar = c }, modifier = Modifier.size(42.dp)) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "删除聊天", tint = p.sub, modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(onClick = { Nav.go("char_detail", c.id) }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = "详情", tint = p.faint)
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    manageChar?.let { target ->
+        AlertDialog(
+            onDismissRequest = { manageChar = null },
+            title = { Text("删除「${target.name}」？", fontWeight = FontWeight.SemiBold) },
+            text = { Text("只清空聊天记录会保留角色与记忆；彻底删除会连同该角色的人设、记忆和日记一起删掉。") },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    TextButton(onClick = {
+                        SettingsRepo.db.clearMessages(target.id)
+                        SettingsRepo.bumpData()
+                        manageChar = null
+                        SettingsRepo.toastMessage.value = "已清空「${target.name}」的聊天记录"
+                    }) { Text("清空聊天记录（保留角色）", color = p.ink) }
+                    TextButton(onClick = {
+                        SettingsRepo.db.deleteCharacter(target.id)
+                        SettingsRepo.refreshCharacters()
+                        SettingsRepo.bumpData()
+                        manageChar = null
+                        SettingsRepo.toastMessage.value = "已删除角色与聊天"
+                    }) { Text("彻底删除角色与聊天", color = p.warningInk) }
+                }
+            },
+            dismissButton = { TextButton(onClick = { manageChar = null }) { Text("取消") } }
+        )
     }
 }
 

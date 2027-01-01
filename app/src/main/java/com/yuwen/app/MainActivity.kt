@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
         }
 
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        forceHighRefreshRate()
         setContent { AppRoot() }
         handleShareIntent(intent)
     }
@@ -94,9 +95,36 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        forceHighRefreshRate()
         lifecycleScope.launch(Dispatchers.IO) {
             try { com.yuwen.app.data.DiaryEngine.catchUpIfNeeded(this@MainActivity) } catch (_: Exception) {}
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) forceHighRefreshRate()
+    }
+
+    /** 强制请求屏幕支持的最高刷新率模式（120Hz/144Hz/165Hz 屏幕不再被默认锁 60Hz）。 */
+    private fun forceHighRefreshRate() {
+        try {
+            val disp = if (Build.VERSION.SDK_INT >= 30) display else window.decorView.display
+            if (disp != null) {
+                val modes = disp.supportedModes
+                if (modes != null && modes.isNotEmpty()) {
+                    val bestRate = modes.maxOf { it.refreshRate }
+                    val target = modes.filter { it.physicalWidth == disp.width && it.physicalHeight == disp.height }.maxByOrNull { it.refreshRate }
+                        ?: modes.maxByOrNull { it.refreshRate }
+                    if (target != null) {
+                        val lp = window.attributes
+                        lp.preferredDisplayModeId = target.modeId
+                        lp.preferredRefreshRate = bestRate
+                        window.attributes = lp
+                    }
+                }
+            }
+        } catch (_: Exception) {}
     }
 
     override fun onDestroy() {

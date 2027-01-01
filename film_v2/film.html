@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+@font-face { font-family: 'OutfitB'; src: url('../website/assets/fonts/Outfit.ttf'); font-weight: 100 900; }
+@font-face { font-family: 'InsSerif'; src: url('../website/assets/fonts/InstrumentSerif-Italic.ttf'); }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0A0B0F; }
+canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<script>
+const cvs = document.getElementById('stage');
+const ctx = cvs.getContext('2d');
+let W = 1920, H = 1080, portrait = false, u = 1, CX = 960;
+
+// Offscreen buffers for cross-dissolves and depth-of-field rack focus
+const bufA = document.createElement('canvas'), bufB = document.createElement('canvas');
+const ctxA = bufA.getContext('2d'), ctxB = bufB.getContext('2d');
+const tmp = document.createElement('canvas'), tmpCtx = tmp.getContext('2d');
+
+// Film grain tiles
+const grainPatterns = [];
+const grainCanvases = [];
+for (let g = 0; g < 6; g++) {
+  const gc = document.createElement('canvas'); gc.width = gc.height = 240;
+  const gx = gc.getContext('2d');
+  const id = gx.createImageData(240, 240);
+  let seed = 9211 + g * 7717;
+  for (let i = 0; i < id.data.length; i += 4) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const v = ((seed >>> 24) > 128) ? 255 : 0;
+    id.data[i] = id.data[i+1] = id.data[i+2] = v;
+    id.data[i+3] = 9;
+  }
+  gx.putImageData(id, 0, 0);
+  grainCanvases.push(gc);
+  grainPatterns.push(ctx.createPattern(gc, 'repeat'));
+}
+
+function resize(w, h) {
+  W = w; H = h; portrait = H > W;
+  cvs.width = bufA.width = bufB.width = tmp.width = W;
+  cvs.height = bufA.height = bufB.height = tmp.height = H;
+  u = (portrait ? W : H) / 1080;
+  CX = W / 2;
+  for (let i=0;i<grainCanvases.length;i++) grainPatterns[i] = ctx.createPattern(grainCanvases[i], 'repeat');
+}
+window.setupStage = (w, h) => resize(w, h);
+resize(1920, 1080);
+
+const clamp = (x,a,b) => Math.max(a, Math.min(b, x));
+const r01 = x => clamp(x, 0, 1);
+const lerp = (a,b,p) => a + (b-a)*p;
+const easeOutCubic = p => 1 - Math.pow(1 - r01(p), 3);
+const easeOutQuart = p => 1 - Math.pow(1 - r01(p), 4);
+const easeInOut = p => { p = r01(p); return p < 0.5 ? 4*p*p*p : 1 - Math.pow(-2*p+2,3)/2; };
+const ramp = (t,a,b) => r01((t-a)/(b-a));
+const springPop = p => { p = r01(p); return p >= 1 ? 1 : 1 - Math.exp(-7*p)*Math.cos(8.5*p); };
+
+const BLUE = '#6E93C8', BLUE_SOFT = '#9BB8DF', INK = '#151619', SUB = '#6E6D74', FAINT = '#A6A4AB';
+const PAPER = '#F6F4EF', PAPER_WARM = '#F2EEE7', NIGHT = '#0A0B10', NIGHT_CARD = '#1C1E26';
+
+function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664523 + 1013904223) >>> 0; return s / 4294967296; }; }
+
+function rr(c, x, y, w, h, r) {
+  r = Math.min(r, w/2, h/2);
+  c.beginPath();
+  c.moveTo(x+r, y);
+  c.arcTo(x+w, y, x+w, y+h, r);
+  c.arcTo(x+w, y+h, x, y+h, r);
+  c.arcTo(x, y+h, x, y, r);
+  c.arcTo(x, y, x+w, y, r);
+  c.closePath();
+}
+
+function font(c, size, weight=400, family='sans') {
+  const f = family === 'outfit' ? "'OutfitB', 'Microsoft YaHei', sans-serif"
+    : family === 'serif' ? "'InsSerif', Georgia, serif"
+    : "'Microsoft YaHei', 'PingFang SC', sans-serif";
+  c.font = `${weight} ${Math.round(size)}px ${f}`;
+}
+
+function text(c, str, x, y, size, weight=400, color=INK, align='center', alpha=1, track=0, family='sans') {
+  c.save();
+  c.globalAlpha *= alpha;
+  font(c, size, weight, family);
+  c.fillStyle = color;
+  c.textAlign = align;
+  c.textBaseline = 'alphabetic';
+  try { c.letterSpacing = track + 'px'; } catch(e) {}
+  c.fillText(str, x, y);
+  c.restore();
+}
+
+// Apple-style per-line masked rise reveal
+function riseText(c, str, x, y, size, weight, color, p, align='center', alpha=1, track=0, family='sans') {
+  p = r01(p);
+  if (p <= 0.001 || alpha <= 0.001) return;
+  const e = easeOutQuart(p);
+  const a = alpha * r01(p * 2.4);
+  const off = (1 - e) * size * 1.25;
+  const lineH = size * 1.42;
+  c.save();
+  font(c, size, weight, family);
+  let tw = c.measureText(str).width + 24;
+  let left = align === 'center' ? x - tw/2 : (align === 'right' ? x - tw : x - 12);
+  // generous clip around anchor
+  c.beginPath();
+  if (align === 'center') c.rect(x - 900*u, 0, 1800*u, H);
+  else if (align === 'left') c.rect(x - 40, 0, 2000*u, H);
+  else c.rect(x - 2000*u, 0, 2000*u, H);
+  // horizontal clip + vertical line mask
+  c.clip();
+  c.beginPath();
+  const rx = (align === 'center') ? (x - tw/2 - 32) : (align === 'left' ? (x - 24) : (x - tw - 24));
+  c.rect(rx, y - size*1.15, tw + 72, lineH*1.2);
+  c.clip();
+  text(c, str, x, y + off, size, weight, color, align, a, track, family);
+  c.restore();
+}
+
+// Wordmark with staggered letter reveal
+function wordmark(inkX, inkY, size, p, alpha=1) {
+  const letters = ['s','o','l','a','c','e','.'];
+  font(ctx, size, 600, 'outfit');
+  ctx.save();
+  try { ctx.letterSpacing = (-size*0.035)+'px'; } catch(e) {}
+  const widths = letters.map(ch => ctx.measureText(ch).width);
+  const track = -size*0.035;
+  const total = widths.reduce((a,b)=>a+b,0) + track*(letters.length-1);
+  let x = inkX - total/2;
+  ctx.textBaseline = 'alphabetic';
+  for (let i=0;i<letters.length;i++) {
+    const lp = ramp(p, i*0.075, i*0.075 + 0.36);
+    const e = springPop(lp);
+    const ch = letters[i];
+    const off = (1 - e) * size * 1.05;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x - size*0.08, inkY - size*1.15, widths[i] + size*0.2, size*1.5);
+    ctx.clip();
+    ctx.globalAlpha = alpha * r01(lp*2.5);
+    ctx.fillStyle = letters[i] === '.' ? BLUE : '#141518';
+    ctx.fillText(ch, x, inkY + off);
+    ctx.restore();
+    x += widths[i] + track;
+  }
+  ctx.restore();
+}
+
+function wrapLines(c, str, maxW) {
+  const lines = [];
+  let cur = '';
+  for (const ch of str) {
+    const test = cur + ch;
+    if (c.measureText(test).width > maxW && cur) { lines.push(cur); cur = ch; }
+    else cur = test;
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+
+// Matte flat chat bubble (NO glass)
+function bubble(c, opt) {
+  const { x, y, txt, side='left', bg='#1F222B', fg='#ECECF2', size=26*u, p=1, alpha=1, avatar=false, avText='林', maxW=520*u, weight=400 } = opt;
+  if (p <= 0.001 || alpha <= 0.001) return;
+  const e = springPop(clamp(p,0,1));
+  font(c, size, weight);
+  const lines = wrapLines(c, txt, maxW);
+  const lineH = size * 1.42;
+  const tw = Math.max(...lines.map(l => c.measureText(l).width));
+  const padX = size * 0.78, padY = size * 0.56;
+  const bw = tw + padX*2, bh = lines.length*lineH + padY*2 - (lineH - size);
+  const sx = x, sy = y;
+  c.save();
+  c.globalAlpha *= alpha * r01(p*2.8);
+  const sc = 0.92 + 0.08*e;
+  const anchorX = side === 'left' ? sx : sx - bw;
+  c.translate(anchorX, sy + bh/2);
+  c.scale(sc, sc);
+  c.translate(-anchorX, -(sy + bh/2));
+  const by = sy + (1-e)*34*u;
+  rr(c, side==='left'?x:(x-bw), by, bw, bh, 20*u);
+  c.fillStyle = bg;
+  c.fill();
+  lines.forEach((l, i) => {
+    text(c, l, (side==='left'?x:(x-bw)) + padX, by + padY + size*0.92 + i*(lineH*1.05), size, weight, fg, 'left', 1, 0);
+  });
+  if (avatar) {
+    c.beginPath();
+    c.arc(x - 24*u, by + bh - 24*u, 20*u, 0, Math.PI*2);
+    c.fillStyle = '#343846';
+    c.fill();
+    text(c, avText, x - 24*u, by + bh - 24*u + 6.5*u, 17*u, 500, '#D8DBE4', 'center', 1, 0);
+  }
+  c.restore();
+  return { bw, bh };
+}
+
+// ---------------- SCENE 1: Night, unsent words (0 - 7.2s) ----------------
+const snow = [];
+{ const r = rng(8821); for (let i=0;i<64;i++) snow.push({x:r(), y:r(), r:0.8+r()*1.9, vx:(r()-0.5)*0.018, vy:0.012+r()*0.022, a:0.10+r()*0.28}); }
+function drawSnow(t, alpha) {
+  for (const s of snow) {
+    const px = ((s.x + s.vx*t) % 1 + 1) % 1 * W + Math.sin(t*0.7 + s.y*20)*14*u;
+    const py = ((s.y + s.vy*t) % 1) * H;
+    ctx.beginPath();
+    ctx.arc(px, py, s.r*u, 0, Math.PI*2);
+    ctx.fillStyle = `rgba(210,220,240,${s.a*alpha})`;
+    ctx.fill();
+  }
+}
+
+function scene1(c, lt, gt) {
+  // lt is local time, gt global time
+  c.fillStyle = NIGHT; c.fillRect(0,0,W,H);
+  const g = c.createRadialGradient(CX, H*0.46, 10*u, CX, H*0.46, Math.max(W,H)*0.65);
+  g.addColorStop(0, 'rgba(40,38,44,0.55)'); g.addColorStop(1, 'rgba(10,11,16,0)');
+  c.fillStyle = g; c.fillRect(0,0,W,H);
+  drawSnow(lt, 1);
+
+  const fadeTop = ramp(lt, 0.2, 1.4);
+  text(c, '12月31日  23:58', CX, H*0.175, 20*u, 400, 'rgba(190,192,204,0.72)', 'center', fadeTop*0.9, 2);
+
+  const lineX = portrait ? W*0.10 : CX - 280*u;
+  const startX = portrait ? W*0.11 : CX - 270*u;
+  const b1 = bubble(c, { x: startX + 54*u, y: H*0.235, txt: '睡了吗？', side:'left', bg: '#232631', fg:'#F0F0F5', size: 40*u, p: ramp(lt, 0.75, 1.6) });
+  const y2 = b1 ? H*0.235 + b1.bh + 18*u : H*0.31;
+  bubble(c, { x: startX + 54*u, y: y2, txt: '今天下雪了，忽然想起你。', side:'left', bg: '#232631', fg:'#F0F0F5', size: 40*u, p: ramp(lt, 1.55, 2.5), avatar:true });
+
+  // Typing area: type then delete
+  const fieldY = H*0.575;
+  const fieldW = Math.min(portrait ? W*0.84 : 760*u, 820*u);
+  const fx = CX - fieldW/2;
+  const fieldA = ramp(lt, 2.7, 3.4);
+  c.save();
+  c.globalAlpha = fieldA;
+  rr(c, fx, fieldY, fieldW, 92*u, 46*u);
+  c.strokeStyle = 'rgba(255,255,255,0.16)'; c.lineWidth = 1.4*u; c.stroke();
+  const full = '对不起，那天我没有回头';
+  let nChars = 0;
+  if (lt < 3.2) nChars = 0;
+  else if (lt < 4.9) nChars = Math.floor(ramp(lt, 3.2, 4.85) * full.length + 0.15);
+  else if (lt < 5.55) nChars = Math.max(0, full.length - Math.floor(ramp(lt, 5.0, 5.55) * full.length));
+  else nChars = 0;
+  const typed = full.slice(0, nChars);
+  if (typed) text(c, typed, fx + 34*u, fieldY + 60*u, 30*u, 400, '#E2E3EA', 'left');
+  const cursorBlink = (lt < 3.0 || (lt > 4.85 && lt < 5.7)) ? (Math.sin(lt*22) > -0.4) : (lt >= 5.7 ? (Math.sin(lt*20)>0) : true);
+  if (fieldA > 0.1) {
+    font(c, 30*u, 400); const tw = c.measureText(typed).width;
+    if (cursorBlink && lt < 6.7) {
+      c.fillStyle = '#E8B4A0';
+      c.fillRect(fx + 35*u + tw, fieldY + 24*u, 2.5*u, 44*u);
+    }
+  }
+  c.restore();
+
+  // Regret caption
+  const cp = ramp(lt, 5.25, 6.4);
+  riseText(c, '后来那句话，再也没发出去。', CX, H*0.775, portrait ? 42*u : 46*u, 500, '#F0EFEA', cp, 'center', 1, 1);
+  text(c, 'Some words never found their way out.', CX, H*0.775 + 52*u, 20*u, 400, 'rgba(170,172,186,0.72)', 'center', ramp(lt, 5.7, 6.8), 0.6, 'serif');
+}
+
+// ---------------- SCENE 2: Memory river & 48,213 (7.2 - 14.0s) ----------------
+const riverTokens = [];
+{ const r = rng(31415); const pool = ['到了吗','记得带伞','哈哈哈哈哈','晚安','多喝热水','在干嘛','吃了没','我想你','少熬夜','今天好累','早点回来','嗯嗯','好嘛','别生气啦','给你留了','生日快乐','辛苦啦','好想你'];
+  for (let i=0;i<34;i++) riverTokens.push({ side: i%2?1:-1, text: pool[i%pool.length], y: r()*1.4 - 0.2, speed: 0.055 + r()*0.05, off: r(), scale: 0.7 + r()*0.5 });
+}
+function scene2(c, lt) {
+  c.fillStyle = PAPER; c.fillRect(0,0,W,H);
+  const slow = 1 - 0.72 * easeInOut(ramp(lt, 2.5, 5.2));
+  const yScroll = (lt * 0.24) * slow + 2.4 * easeInOut(ramp(lt, 0, 4.5));
+
+  // flowing matte message river in background
+  for (let i=0;i<riverTokens.length;i++) {
+    const tk = riverTokens[i];
+    const pos = ((tk.y + yScroll*tk.speed*5.5) % 1.6) - 0.3;
+    const yy = pos * H;
+    const centerFade = 1 - Math.exp(-Math.pow((yy - H*0.46)/(H*0.22), 2));
+    const alpha = (0.16 + 0.34*centerFade) * (1 - 0.65*easeInOut(ramp(lt, 3.8, 5.6)));
+    const bw = (portrait ? W*0.48 : 280*u) * tk.scale;
+    const bx = tk.side > 0 ? (portrait ? W*0.50 : W*0.54) + (i%3)*24*u : (portrait ? W*0.02 : W*0.22) - (i%3)*24*u;
+    c.save(); c.globalAlpha = alpha;
+    rr(c, bx, yy, bw, 54*u*tk.scale, 27*u*tk.scale);
+    c.fillStyle = tk.side > 0 ? '#E4E9F2' : '#FFFFFF'; c.fill();
+    text(c, tk.text, bx + bw/2, yy + 35*u*tk.scale, 20*u*tk.scale, 400, '#7C7A80', 'center', 1);
+    c.restore();
+  }
+
+  const countA = ramp(lt, 0.3, 1.2) * (1 - ramp(lt, 3.7, 4.5));
+  if (countA > 0.01) {
+    text(c, '你们一起说过', CX, H*0.31, 26*u, 400, SUB, 'center', countA, 3);
+    const p = easeOutCubic(ramp(lt, 0.4, 3.4));
+    const val = Math.floor(48213 * p);
+    const str = val.toLocaleString('en-US');
+    font(c, portrait ? 104*u : 136*u, 700, 'outfit');
+    text(c, str, CX, H*0.46, portrait ? 104*u : 136*u, 700, INK, 'center', countA, -2, 'outfit');
+    text(c, '条消息', CX, H*0.55, 28*u, 400, SUB, 'center', countA, 4);
+    c.save();
+    c.globalAlpha = countA * 0.55;
+    c.fillStyle = BLUE;
+    const barW = (portrait ? 320 : 460)*u * p;
+    rr(c, CX - barW/2, H*0.595, barW, 3*u, 1.5*u); c.fill();
+    c.restore();
+  }
+
+  const p1 = ramp(lt, 4.25, 5.35), p2 = ramp(lt, 4.85, 5.95);
+  riseText(c, '记忆还在。', CX, H*0.43, portrait ? 78*u : 92*u, 600, INK, p1, 'center', 1, 2);
+  riseText(c, '遗憾也是。', CX, H*0.58, portrait ? 78*u : 92*u, 600, INK, p2, 'center', 1, 2);
+  text(c, 'The memories stayed. So did the regret.', CX, H*0.68, 22*u, 400, 'rgba(110,108,116,0.75)', 'center', ramp(lt, 5.3, 6.3), 0.5, 'serif');
+}
+
+// ---------------- SCENE 3: Constellation of voice -> Perfect Replica (14.0 - 21.0s) ----------------
+const profilePts = [];
+{ // build head profile contour points (facing right)
+  const r = rng(77123);
+  const poly = [];
+  const bez = (p0,p1,p2,p3,n) => { for(let i=0;i<n;i++){ const t=i/n, mt=1-t;
+    poly.push([ mt*mt*mt*p0[0]+3*mt*mt*t*p1[0]+3*mt*t*t*p2[0]+t*t*t*p3[0], mt*mt*mt*p0[1]+3*mt*mt*t*p1[1]+3*mt*t*t*p2[1]+t*t*t*p3[1] ]); } };
+  // contour starting top going clockwise facing right
+  bez([0.0,-1.0],[0.42,-1.0],[0.64,-0.68],[0.62,-0.32], 20);
+  bez([0.62,-0.32],[0.61,-0.18],[0.68,-0.06],[0.80,0.07], 8); // nose
+  bez([0.80,0.07],[0.74,0.14],[0.61,0.14],[0.61,0.19], 6); // under nose
+  bez([0.61,0.19],[0.64,0.24],[0.63,0.27],[0.57,0.30], 5); // lips
+  bez([0.57,0.30],[0.61,0.36],[0.58,0.49],[0.44,0.56], 10); // chin
+  bez([0.44,0.56],[0.30,0.62],[0.22,0.78],[0.20,1.0], 10); // neck front
+  bez([0.20,1.0],[-0.1,1.0],[-0.35,1.0],[-0.50,0.88], 6); // bottom
+  bez([-0.50,0.88],[-0.72,0.55],[-0.78,-0.2],[-0.56,-0.68], 20); // back head
+  bez([-0.56,-0.68],[-0.36,-0.96],[-0.16,-1.0],[0.0,-1.0], 12);
+  const words = ['笨蛋','在干嘛','早点睡','晚安','哈哈哈','记得吃饭','我到了','想你','嗯嗯','好呢','少熬夜','下雪了','给你带了','别闹','好嘛','知道啦','辛苦啦','抱抱','我在','多喝水','到家说','爱你'];
+  // contour tokens
+  const step = 4;
+  for (let i=0;i<poly.length;i+=2) {
+    const p = poly[i];
+    profilePts.push({ nx:p[0], ny:p[1], word: words[i % words.length], seed: r(), outline:true });
+  }
+  // interior fill points via random inside bounding ellipse-ish head
+  let count = 0;
+  function inside(nx, ny) {
+    // head oval approx + jaw cut
+    const dx = nx/0.66, dy = (ny+0.30)/0.72;
+    return dx*dx + dy*dy < 0.92 && !(nx > 0.45 && ny > 0.30) && !(ny > 0.48 && nx > 0.10);
+  }
+  let guard = 0;
+  while (count < 120 && guard++ < 5000) {
+    const nx = (r()*2-1)*0.72, ny = (r()*2-1)*0.96;
+    if (inside(nx,ny)) { profilePts.push({ nx, ny, word: words[(count*7)%words.length], seed: r(), outline:false }); count++; }
+  }
+  for (const p of profilePts) {
+    const ang = r()*Math.PI*2, rad = 0.85 + r()*1.3;
+    p.sx = Math.cos(ang)*rad; p.sy = Math.sin(ang)*rad;
+    p.delay = r()*0.85;
+    p.size = 13 + Math.floor(r()*7);
+  }
+}
+
+function scene3(c, lt) {
+  c.fillStyle = '#0D0E14'; c.fillRect(0,0,W,H);
+  const pcx = portrait ? CX : W*0.70;
+  const pcy = portrait ? H*0.355 : H*0.49;
+  const R = portrait ? Math.min(W*0.37, 340*u) : Math.min(H*0.36, 360*u);
+
+  // faint luminous aura behind silhouette (ordinary radial gradient, no glow glass)
+  const settle = easeOutInView(lt);
+  const aura = c.createRadialGradient(pcx, pcy, R*0.1, pcx, pcy, R*1.7);
+  aura.addColorStop(0, `rgba(110,147,200,${0.14*settle})`);
+  aura.addColorStop(0.5, `rgba(216,150,120,${0.05*settle})`);
+  aura.addColorStop(1, 'rgba(13,14,20,0)');
+  c.fillStyle = aura; c.fillRect(0,0,W,H);
+
+  const appearT = ramp(lt, 0, 0.7);
+  const fadeEnd = 1 - ramp(lt, 6.2, 6.85);
+
+  for (let i=0;i<profilePts.length;i++) {
+    const p = profilePts[i];
+    const p1 = easeOutQuart(ramp(lt, 0.15 + p.delay*0.75, 2.25 + p.delay*0.7));
+    const tx = pcx + p.nx*R, ty = pcy + p.ny*R;
+    const sx = CX + p.sx * W * 0.48, sy = H*0.5 + p.sy * H * 0.52;
+    // curved trajectory with perpendicular swirl
+    const mx = (sx+tx)/2, my = (sy+ty)/2;
+    const dx = tx-sx, dy = ty-sy, len = Math.hypot(dx,dy) || 1;
+    const curve = Math.sin(p1*Math.PI) * 120*u * (p.seed-0.5)*2;
+    const x = lerp(sx, tx, p1) + (-dy/len)*curve;
+    const y = lerp(sy, ty, p1) + (dx/len)*curve;
+    const breath = Math.sin(gtTime(lt)*1.4 + p.seed*8)*2.4*u*p1;
+    const px = x + breath, py = y + Math.cos(gtTime(lt)*1.2 + p.seed*5)*2.2*u*p1;
+    const pulsePos = ((lt - 2.5)*0.65) % 2.6 - 0.8;
+    const pulse = Math.exp(-Math.pow((p.nx - pulsePos)*2.5, 2)) * p1;
+    const alpha = appearT * (0.32 + 0.58*p1) * (0.75 + 0.25*p.seed) * fadeEnd;
+    font(c, p.size*u, p.outline ? 600 : 400);
+    c.save();
+    c.globalAlpha = alpha;
+    c.fillStyle = pulse > 0.18 ? mixHex(BLUE_SOFT, '#F4C9A8', clamp(pulse,0,1)) : (p.seed > 0.78 ? BLUE_SOFT : '#EAE8E2');
+    c.textAlign = 'center';
+    c.fillText(p.word, px, py);
+    c.restore();
+  }
+
+  // Typography
+  const txX = portrait ? CX : W*0.09;
+  const align = portrait ? 'center' : 'left';
+  const txY1 = portrait ? H*0.665 : H*0.335;
+  const step = portrait ? 86*u : 92*u;
+  riseText(c, '语气，记得。', txX, txY1, portrait ? 48*u : 54*u, 500, '#C9CCD6', ramp(lt, 2.35, 3.15), align, 1 - ramp(lt, 3.9, 4.45), 1);
+  riseText(c, '口癖，记得。', txX, txY1 + step*0.82, portrait ? 48*u : 54*u, 500, '#C9CCD6', ramp(lt, 2.85, 3.65), align, 1 - ramp(lt, 3.9, 4.45), 1);
+  riseText(c, '你们之间的事，都记得。', txX, txY1 + step*1.64, portrait ? 42*u : 48*u, 400, '#9BA1B0', ramp(lt, 3.35, 4.15), align, 1 - ramp(lt, 3.9, 4.45), 0);
+
+  const mp = ramp(lt, 4.0, 4.95);
+  const fadeSmall = 1 - ramp(lt, 4.0, 4.4);
+  if (mp > 0.001) {
+    // Draw 完美复 with main ink and trailing 。 in brand blue
+    const s = portrait ? 104*u : 112*u;
+    font(c, s, 700, 'sans');
+    try { c.letterSpacing = '3px'; } catch(e) {}
+    const wMain = c.measureText('完美复刻').width;
+    const wDot = c.measureText('。').width;
+    const total = wMain + wDot;
+    const baseX = align === 'center' ? txX - total/2 : txX;
+    const lineY = portrait ? H*0.735 : H*0.575;
+    riseText(c, '完美复刻', baseX, lineY, s, 700, '#F6F4EF', mp, 'left', 1, 3);
+    riseText(c, '。', baseX + wMain, lineY, s, 700, '#8AB1E6', ramp(lt, 4.45, 5.2), 'left', 1, 0);
+    text(c, 'Perfectly replicated — down to every habit.', baseX, lineY + 54*u, portrait ? 21*u : 23*u, 400, 'rgba(165,172,190,0.85)', 'left', ramp(lt, 4.6, 5.5), 0.6, 'serif');
+  }
+}
+function gtTime(lt) { return lt; }
+function easeOutInView(lt) { return easeOutCubic(ramp(lt, 1.2, 3.4)); }
+function mixHex(h1, h2, t) {
+  const a = parseInt(h1.slice(1),16), b = parseInt(h2.slice(1),16);
+  const r = Math.round(lerp(a>>16, b>>16, t)), g = Math.round(lerp((a>>8)&255, (b>>8)&255, t)), bl = Math.round(lerp(a&255, b&255, t));
+  return `rgb(${r},${g},${bl})`;
+}
+
+// ---------------- SCENE 4: Voice (21.0 - 28.4s) ----------------
+function scene4(c, lt) {
+  c.fillStyle = PAPER_WARM; c.fillRect(0,0,W,H);
+  const waveTop = portrait ? H*0.48 : H*0.56;
+  const waveW = Math.min(W*0.80, 980*u);
+  const wx0 = CX - waveWidth()/2;
+  function waveWidth() { return Math.min(W*0.80, 980*u); }
+
+  const p1 = ramp(lt, 0.3, 1.3);
+  riseText(c, '只录一次。', CX, portrait ? H*0.135 : H*0.17, portrait ? 74*u : 90*u, 600, INK, p1, 'center', 1, 2);
+  riseText(c, '每次开口，都是 TA 的声音。', CX, portrait ? H*0.192 : H*0.25, portrait ? 38*u : 45*u, 400, '#5D5B62', ramp(lt, 0.95, 2.0), 'center', 1, 1);
+
+  // Speech bubble with waveform indicator
+  const bp = ramp(lt, 1.6, 2.4);
+  const bw = portrait ? Math.min(W*0.86, 680*u) : 640*u;
+  const bx = CX - bw/2, by = portrait ? H*0.27 : H*0.335;
+  c.save();
+  const e = springPop(bp);
+  c.globalAlpha = r01(bp*2.5);
+  c.translate(CX, by+44*u); c.scale(0.94+0.06*e, 0.94+0.06*e); c.translate(-CX, -(by+44*u));
+  rr(c, bx, by + (1-e)*30*u, bw, 88*u, 24*u);
+  c.fillStyle = '#FFFFFF'; c.fill();
+  // triangle play icon circle
+  const cx0 = bx + 46*u, cy0 = by + 44*u;
+  c.beginPath(); c.arc(cx0, cy0, 24*u, 0, Math.PI*2); c.fillStyle = BLUE; c.fill();
+  c.beginPath(); c.moveTo(cx0-5*u, cy0-9*u); c.lineTo(cx0+9*u, cy0); c.lineTo(cx0-5*u, cy0+9*u); c.closePath(); c.fillStyle = '#FFFFFF'; c.fill();
+  text(c, '“我在呢，别急。”', bx + 92*u, by + 55*u, 34*u, 500, INK, 'left');
+  c.restore();
+  text(c, 'TA 的克隆声线 · 2.1″', bx + 8*u, by + 116*u, 20*u, 400, SUB, 'left', ramp(lt, 1.9, 2.6), 1);
+
+  // Organic living waveform
+  const bars = 108;
+  const bwStep = waveW / bars;
+  const envPhase = lt - 1.8;
+  const envAmt = ramp(lt, 1.6, 2.4) * (0.75 + 0.25*Math.sin(lt*1.1));
+  c.save();
+  for (let i=0;i<bars;i++) {
+    const uPos = i/(bars-1)*2 - 1;
+    const env = Math.exp(-uPos*uPos*3.2);
+    const syll = Math.pow(Math.max(0, Math.sin(envPhase*6.2 + uPos*2.5)), 2) * 0.55 + Math.pow(Math.max(0, Math.sin(envPhase*9.7 - uPos*4)), 2) * 0.45;
+    const detail = (0.5 + 0.5*Math.sin(i*1.71 + lt*13)) * (0.5 + 0.5*Math.cos(i*0.63 - lt*8));
+    const amp = (0.08 + 0.92*env*(0.35 + syll)) * (0.55 + 0.45*detail) * envAmt;
+    const h = Math.max(6*u, amp * 190*u);
+    const x = wx0 + i*bwStep + bwStep*0.5;
+    const col = mixHex(BLUE, '#D68E70', clamp((uPos+1)*0.5,0,1));
+    c.fillStyle = col;
+    c.globalAlpha = 0.85;
+    rr(c, x - bwStep*0.26, waveTop - h/2, bwStep*0.52, h, bwStep*0.26);
+    c.fill();
+  }
+  c.restore();
+
+  // Center horizontal axis
+  c.fillStyle = 'rgba(110,147,200,0.16)';
+  c.fillRect(wx0 - 30*u, waveTop - 0.5*u, waveW + 60*u, 1*u);
+
+  // Voice cloning note card (flat paper, no glass)
+  const cp = ramp(lt, 2.8, 3.8);
+  const ny = portrait ? H*0.70 : H*0.73;
+  riseText(c, '克隆一次，音色就留在手机里。', CX, ny, portrait ? 40*u : 48*u, 500, INK, cp, 'center', 1, 1);
+  text(c, '不用连电脑 · 本机推理 · 随时换一句话让它开口', CX, ny + 50*u, portrait ? 21*u : 23*u, 400, SUB, 'center', ramp(lt, 3.3, 4.3), 1);
+}
+
+// ---------------- SCENE 5: The reply (28.4 - 35.0s) ----------------
+function drawChatSequence(c, lt, focusMode) {
+  c.fillStyle = NIGHT; c.fillRect(0,0,W,H);
+  const g = c.createRadialGradient(CX, H*0.52, 20*u, CX, H*0.52, Math.max(W,H)*0.62);
+  g.addColorStop(0, `rgba(52,42,38,${0.35 + 0.2*easeInOut(ramp(lt, 2.5, 5.5))})`);
+  g.addColorStop(1, 'rgba(10,11,16,0)');
+  c.fillStyle = g; c.fillRect(0,0,W,H);
+  drawSnow(lt + 20, 0.85);
+
+  const startX = portrait ? W*0.12 : CX - 310*u;
+  const rightX = portrait ? W*0.88 : CX + 340*u;
+
+  // Original dimmed context
+  const ctxA = 0.62;
+  bubble(c, { x: startX+40*u, y: H*0.145, txt: '睡了吗？', side:'left', bg: NIGHT_CARD, fg:'#ECECF2', size: 30*u, p: 1, alpha: ctxA });
+  bubble(c, { x: startX+40*u, y: H*0.21, txt: '今天下雪了，忽然想起你。', side:'left', bg: NIGHT_CARD, fg:'#ECECF2', size: 30*u, p: 1, alpha: ctxA });
+
+  // User finally sends the unsent sentence
+  bubble(c, { x: rightX, y: H*0.33, txt: '那天如果我在，就好了。', side:'right', bg: '#4E6996', fg:'#FFFFFF', size: 34*u, p: ramp(lt, 0.55, 1.35) });
+
+  // Typing indicator bouncing dots
+  const tp = ramp(lt, 1.75, 2.05) * (1 - ramp(lt, 2.62, 2.88));
+  if (tp > 0.01) {
+    c.save(); c.globalAlpha = tp;
+    rr(c, startX+54*u, H*0.455, 104*u, 56*u, 28*u);
+    c.fillStyle = NIGHT_CARD; c.fill();
+    for (let k=0;k<3;k++) {
+      const dy = -Math.max(0, Math.sin(lt*12 - k*0.8))*7*u;
+      c.beginPath(); c.arc(startX+78*u + k*28*u, H*0.455 + 28*u + dy, 5*u, 0, Math.PI*2); c.fillStyle = '#AEB3C2'; c.fill();
+    }
+    c.restore();
+  }
+
+  const bA = bubble(c, { x: startX+54*u, y: H*0.45, txt: '在呢。', side:'left', bg: '#252833', fg:'#FFFFFF', size: 36*u, p: ramp(lt, 2.95, 3.65) });
+  const y2 = H*0.45 + (bA ? bA.bh : 78*u) + 16*u;
+  const bB = bubble(c, { x: startX+54*u, y: y2, txt: '我一直都在。', side:'left', bg: '#252833', fg:'#FFFFFF', size: 36*u, p: ramp(lt, 3.75, 4.45), avatar:true });
+
+  // Voice bubble arriving
+  const vp = ramp(lt, 4.55, 5.15);
+  const vy = y2 + (bB ? bB.bh : 92*u) + 16*u;
+  if (vp > 0.001) {
+    const e = springPop(vp), vw = 250*u, vh = 74*u, vx = startX+54*u;
+    c.save();
+    c.globalAlpha = r01(vp*3);
+    c.translate(vx, vy+vh); c.scale(0.94+0.06*e, 0.94+0.06*e); c.translate(-vx, -(vy+vh));
+    rr(c, vx, vy+(1-e)*24*u, vw, vh, 20*u); c.fillStyle = '#252833'; c.fill();
+    c.beginPath(); c.arc(vx+34*u, vy+vh/2, 18*u, 0, Math.PI*2); c.fillStyle = BLUE_SOFT; c.fill();
+    c.beginPath(); c.moveTo(vx+31*u, vy+vh/2-7*u); c.lineTo(vx+38*u, vy+vh/2); c.lineTo(vx+31*u, vy+vh/2+7*u); c.closePath(); c.fillStyle = '#1E2230'; c.fill();
+    for (let i=0;i<14;i++) {
+      const hh = (8 + 16*Math.abs(Math.sin(i*1.3 + lt*5))*(lt>4.9 ? 1 : 0.5))*u;
+      c.fillStyle = 'rgba(180,198,228,0.8)';
+      rr(c, vx+40*u + i*11*u, vy+vh/2 - hh/2, 4*u, hh, 2*u); c.fill();
+    }
+    text(c, '2″', vx+vw-24*u, vy+vh/2+7*u, 20*u, 400, '#C9D2E4', 'right');
+    c.restore();
+    text(c, 'TA 的原声 · 2.1″', vx + 10*u, vy + vh + 24*u, 16*u, 400, 'rgba(175,178,192,0.8)', 'left', vp, 0.5);
+  }
+}
+
+function scene5(c, lt) {
+  // Rack focus: after 5.4s (local), background chat gently blurs while final line rises sharply
+  const blurAmt = 8*u * easeInOut(ramp(lt, 5.15, 5.95));
+  tmpCtx.clearRect(0,0,W,H);
+  drawChatSequence(tmpCtx, lt);
+  c.save();
+  if (blurAmt > 0.2) c.filter = `blur(${blurAmt.toFixed(2)}px)`;
+  c.drawImage(tmp, 0, 0);
+  c.restore();
+  // dark veil to focus typography
+  const veil = 0.52 * easeInOut(ramp(lt, 5.0, 5.85));
+  c.fillStyle = `rgba(8,9,14,${veil})`; c.fillRect(0,0,W,H);
+
+  const cp = ramp(lt, 5.15, 6.1);
+  riseText(c, '把来不及说的，', CX, H*0.47, portrait ? 66*u : 86*u, 600, '#F5F3EE', cp, 'center', 1, 2);
+  riseText(c, '说完。', CX, H*0.575, portrait ? 66*u : 86*u, 600, '#F5F3EE', ramp(lt, 5.42, 6.3), 'center', 1, 2);
+  text(c, 'AI 复刻语气与声音 · 非真人本人', CX, H*0.665, portrait ? 19*u : 20*u, 400, 'rgba(190,192,205,0.62)', 'center', ramp(lt, 5.9, 6.6), 2);
+}
+
+// ---------------- SCENE 6: solace. board (35.0 - 38.0s) ----------------
+function scene6(c, lt) {
+  c.fillStyle = '#FFFFFF'; c.fillRect(0,0,W-0,H);
+  const p = ramp(lt, 0.05, 1.65);
+  wordmark(CX, H*0.475, portrait ? 148*u : 172*u, p, 1);
+  riseText(c, '把来不及说的话，接着说。', CX, H*0.615, portrait ? 40*u : 46*u, 500, '#3E4048', ramp(lt, 1.05, 2.05), 'center', 1, 2);
+  text(c, '语气 · 声线 · 记忆，都只留在你的手机里', CX, H*0.615 + 52*u, 20*u, 400, 'rgba(120,122,132,0.75)', 'center', ramp(lt, 1.55, 2.35), 1.2);
+}
+
+// Scene intervals [start, end]
+const scenes = [
+  { t0: 0.0, t1: 7.2, draw: scene1 },
+  { t0: 7.2, t1: 14.0, draw: scene2 },
+  { t0: 14.0, t1: 21.0, draw: scene3 },
+  { t0: 21.0, t1: 28.4, draw: scene4 },
+  { t0: 28.4, t1: 35.0, draw: scene5 },
+  { t0: 35.0, t1: 38.001, draw: scene6 },
+];
+
+function drawSceneTo(c, scene, gt) {
+  c.save();
+  c.translate(W/2, H/2);
+  const lt = gt - scene.t0, dur = scene.t1 - scene.t0;
+  const p = clamp(lt/dur, 0, 1);
+  // gentle continuous cinematic push-in
+  const sc = 1.0 + 0.045*easeInOut(p);
+  const driftY = Math.sin(lt*0.45)*3*u;
+  c.scale(sc, sc);
+  c.translate(-W/2, -H/2 + driftY);
+  scene.draw(c, lt, gt);
+  c.restore();
+}
+
+function postFX() {
+  // subtle film grain
+  ctx.save();
+  const idx = Math.abs(Math.round(frameIdx)) % grainPatterns.length;
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+  ctx.translate((idx*37)%240, (idx*61)%240);
+  if (grainPatterns[idx]) {
+    ctx.fillStyle = grainPatterns[idx];
+    ctx.fillRect(-240, -240, W+480, H+480);
+  }
+  ctx.restore();
+  // soft vignette
+  const vg = ctx.createRadialGradient(CX, H*0.5, Math.min(W,H)*0.36, CX, H*0.5, Math.max(W,H)*0.74);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.12)');
+  ctx.fillStyle = vg; ctx.fillRect(0,0,W,H);
+}
+
+let frameIdx = 0;
+window.setFrame = function(t) {
+  frameIdx = Math.round(t*60);
+  ctx.__frame = frameIdx;
+  // global fade-in from black over first 0.45s
+  const bounds = scenes.map(s => s.t0);
+  const D = [0.7, 0.65, 0.65, 0.65, 0.85]; // transition durations after each boundary
+  // check transition around boundaries 1..5
+  let handled = false;
+  for (let i=0;i<5;i++) {
+    const B = bounds[i+1];
+    const half = D[i]/2;
+    if (t >= B - half && t < B + half) {
+      const p = easeInOut((t - (B-half))/D[i]);
+      bufA.width = bufA.width; bufB.width = bufB.width;
+      ctxA.setTransform(1,0,0,1,0,0); ctxB.setTransform(1,0,0,1,0,0);
+      drawSceneTo(ctxA, scenes[i], t);
+      drawSceneTo(ctxB, scenes[i+1], t);
+      ctx.save();
+      ctx.fillStyle = NIGHT; ctx.fillRect(0,0,W,H);
+      ctx.globalAlpha = 1-p; ctx.drawImage(bufA, 0, 0);
+      ctx.globalAlpha = p; ctx.drawImage(bufB, 0, 0);
+      ctx.restore();
+      handled = true; break;
+    }
+  }
+  if (!handled) {
+    for (let i=0;i<scenes.length;i++) {
+      if (t >= scenes[i].t0 && t < scenes[i].t1) { drawSceneTo(ctx, scenes[i], t); break; }
+    }
+    if (t >= scenes[scenes.length-1].t1) drawSceneTo(ctx, scenes[scenes.length-1], t);
+  }
+  postFX();
+  if (t < 0.45) { ctx.fillStyle = `rgba(10,11,16,${1 - easeInOut(t/0.45)})`; ctx.fillRect(0,0,W,H); }
+};
+</script>
+</body>
+</html>

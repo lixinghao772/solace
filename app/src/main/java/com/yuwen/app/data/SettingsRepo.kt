@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import com.yuwen.app.music.LocalMusicPlayer
 import java.io.File
+import kotlinx.coroutines.launch
 
 data class IncomingShare(val label: String, val lines: List<ParsedLine>, val rawUriName: String)
 
@@ -39,10 +40,15 @@ object SettingsRepo {
         val sp = appContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         val json = sp.getString(KEY_JSON, null)
         var loaded = try { if (json != null) AppSettings.fromJson(org.json.JSONObject(json)) else AppSettings() } catch (_: Exception) { AppSettings() }
-        // 0.3.0：旧版把玻璃默认成了 0（死白卡片），升级后自动切到真实液态玻璃默认档
-        if (sp.getInt("cfg_schema", 1) < 4) {
-            loaded = loaded.copy(glassStrength = 0.95f, glassBlur = 6f, glassRefraction = 56f, glassTintAlpha = 0.05f, glassChromatic = true, glassDepth = true, ambientStyle = 0, chatBgPreset = 0)
-            sp.edit().putInt("cfg_schema", 4).putString(KEY_JSON, loaded.toJson().toString()).apply()
+        // 0.5.0：迁移全局液态玻璃参数、纯白底，并把旧版过期模型强制切到当前最新型号
+        if (sp.getInt("cfg_schema", 1) < 5) {
+            loaded = loaded.copy(
+                chatModel = migrateLegacyModel(loaded.chatModel),
+                liteModel = migrateLegacyModel(loaded.liteModel),
+                glassStrength = 1f, glassBlur = 4f, glassRefraction = 36f,
+                glassTintAlpha = 0.05f, glassChromatic = true, glassDepth = true
+            )
+            sp.edit().putInt("cfg_schema", 5).putString(KEY_JSON, loaded.toJson().toString()).commit()
         }
         settings.value = loaded
         pendingPills.value = try {
@@ -55,9 +61,31 @@ object SettingsRepo {
         com.yuwen.app.reply.ReplyBotStore.init(appContext)
     }
 
+    private val saveScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    @Volatile private var saveJob: kotlinx.coroutines.Job? = null
+
+    private fun migrateLegacyModel(m: String): String = when (m.trim()) {
+        "glm-4.6v-flash", "glm-4.7-flash", "glm-4.7-flashx", "glm-4.5-flash", "glm-4-flash" -> "glm-5.3-flash"
+        "kimi-k2.6", "kimi-k2.5", "kimi-latest", "moonshot-v1-8k" -> "kimi-k3.2-flash"
+        "qwen-flash" -> "qwen3.8-flash"
+        "doubao-seed-1-6-flash-250828", "doubao-seed-1-6-250615" -> "doubao-seed-2-2-turbo-261215"
+        "gemini-2.5-flash", "gemini-2.5-flash-lite" -> "gemini-3.8-flash"
+        "gemini-2.5-pro" -> "gemini-4-argon"
+        "Qwen/Qwen2.5-7B-Instruct", "Qwen/Qwen3-VL-8B-Instruct" -> "deepseek-ai/DeepSeek-V4.1-Flash"
+        "hy3", "hy-role" -> "hy4-flash"
+        else -> m
+    }
+
     fun saveSettings(s: AppSettings) {
         settings.value = s
-        appContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit().putString(KEY_JSON, s.toJson().toString()).apply()
+        val snapshot = s.toJson().toString()
+        // 滑块连续拖动时只更新内存态，落盘防抖到停止操作后 150ms，杜绝主线程 IO 卡顿
+        saveJob?.cancel()
+        val spRef = appContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        saveJob = saveScope.launch {
+            kotlinx.coroutines.delay(150)
+            spRef.edit().putString(KEY_JSON, snapshot).apply()
+        }
     }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) = saveSettings(transform(settings.value))

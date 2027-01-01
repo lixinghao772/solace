@@ -120,7 +120,7 @@ fun AppRoot() {
                 CompositionLocalProvider(LocalBackdrop provides bgBackdrop) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         // 内容流容器：统一录制进 contentBackdrop，底栏 Dock 与聊天顶底栏可折射正在滚过的文字和卡片
-                        Box(modifier = Modifier.fillMaxSize().layerBackdrop(contentBackdrop)) {
+                        Box(modifier = Modifier.fillMaxSize().let { m -> if (s.onboardDone && current.name.startsWith("tab_")) m.layerBackdrop(contentBackdrop) else m }) {
                             if (!s.onboardDone) {
                                 ApiSetupScreen(onBack = null)
                             } else {
@@ -243,7 +243,7 @@ private fun BottomGlassBar(currentRoute: String, dockBackdrop: com.kyant.backdro
         modifier = modifier
             .fillMaxWidth()
             .height(70.dp)
-            .yuwenGlass(dockBackdrop, barShape, tint = p.surface, tintAlphaOverride = if (p.isDark) 0.34f else 0.20f, shadowRadius = 24.dp, highlightBoost = 1.2f)
+            .yuwenGlass(dockBackdrop, barShape, tint = p.surface, tintAlphaOverride = if (p.isDark) 0.30f else 0.16f, shadowRadius = 14.dp, highlightBoost = 1.2f, refractBackdrop = true)
             .padding(horizontal = 6.dp, vertical = 6.dp)
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -260,7 +260,7 @@ private fun BottomGlassBar(currentRoute: String, dockBackdrop: com.kyant.backdro
                     .width(segW)
                     .fillMaxHeight()
                     .padding(horizontal = 4.dp)
-                    .yuwenGlass(dockBackdrop, RoundedCornerShape(28.dp), tint = p.surface, tintAlphaOverride = if (p.isDark) 0.45f else 0.42f, shadowRadius = 6.dp)
+                    .yuwenGlass(dockBackdrop, RoundedCornerShape(28.dp), tint = p.surface, tintAlphaOverride = if (p.isDark) 0.45f else 0.42f, shadowRadius = 6.dp, refractBackdrop = true)
             )
             Row(modifier = Modifier.fillMaxSize()) {
                 BOTTOM_TABS.forEachIndexed { idx, tab ->
