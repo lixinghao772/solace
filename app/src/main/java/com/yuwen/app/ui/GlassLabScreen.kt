@@ -68,42 +68,34 @@ fun GlassLabScreen(onBack: (() -> Unit)? = null) {
         Box(
             modifier = Modifier.fillMaxWidth().height(248.dp).clip(RoundedCornerShape(28.dp)).border(1.dp, p.hairline, RoundedCornerShape(28.dp))
         ) {
-            val transition = rememberInfiniteTransition(label = "glassLabBg")
-            val t by transition.animateFloat(0f, 6.28318f, infiniteRepeatable(tween(6500, easing = LinearEasing)), label = "t")
             val previewShapes = listOf(
-                Triple(Color(0xFF6AA8FF), 0.22f, 0.32f),
-                Triple(Color(0xFFFF9E7D), 0.74f, 0.38f),
-                Triple(Color(0xFF5FD6B3), 0.45f, 0.74f),
-                Triple(Color(0xFFFFD166), 0.20f, 0.82f),
-                Triple(Color(0xFFD59BFF), 0.85f, 0.82f)
+                Triple(Color(0xFF5B9BFF), 0.18f, 0.30f),
+                Triple(Color(0xFFFF7D66), 0.78f, 0.34f),
+                Triple(Color(0xFF2ED3A6), 0.42f, 0.76f),
+                Triple(Color(0xFFFFC94D), 0.20f, 0.84f),
+                Triple(Color(0xFFC27DFF), 0.86f, 0.80f)
             )
             Box(modifier = Modifier.fillMaxSize().layerBackdrop(previewBackdrop)) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawRect(if (p.isDark) Color(0xFF111114) else Color(0xFFEFF2F6))
+                    drawRect(if (p.isDark) Color(0xFF141418) else Color(0xFFF2F5FA))
                     val w = size.width; val h = size.height
-                    previewShapes.forEachIndexed { i, (c, px, py) ->
-                        val ox = kotlin.math.sin(t + i * 1.4f) * 46.dp.toPx()
-                        val oy = kotlin.math.cos(t * 0.8f + i) * 20.dp.toPx()
-                        val center = Offset(w * px + ox, h * py + oy)
-                        drawCircle(
-                            brush = Brush.radialGradient(listOf(c, c.copy(alpha = 0.15f)), center = center, radius = 120.dp.toPx()),
-                            radius = 120.dp.toPx(), center = center
+                    // Crisp diagonal stripes make refraction & blur immediately visible
+                    for (line in 0 until 14) {
+                        drawRect(
+                            color = (if (p.isDark) Color(0xFF2A2A32) else Color(0xFFE3E9F2)),
+                            topLeft = Offset(line * 58.dp.toPx() - 40.dp.toPx(), 0f),
+                            size = androidx.compose.ui.geometry.Size(22.dp.toPx(), h)
                         )
                     }
-                    for (line in 0 until 5) {
-                        val lx = ((t * 40 + line * 150) % (w + 200)) - 100f
-                        drawRoundRect(
-                            color = (if (p.isDark) Color.White else Color.Black).copy(alpha = 0.12f),
-                            topLeft = Offset(lx, 30.dp.toPx() + line * 38.dp.toPx()),
-                            size = androidx.compose.ui.geometry.Size(130.dp.toPx(), 10.dp.toPx()),
-                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx())
-                        )
+                    // Hard-edged solid circles: lens bending clearly warps their crisp outline
+                    previewShapes.forEach { (c, px, py) ->
+                        drawCircle(color = c, radius = 62.dp.toPx(), center = Offset(w * px, h * py))
                     }
                 }
                 Text(
-                    "Glass", fontSize = 42.sp, fontWeight = FontWeight.Bold,
-                    color = (if (p.isDark) Color.White else Color(0xFF111114)).copy(alpha = 0.82f),
-                    modifier = Modifier.offset(x = (28 + 60 * kotlin.math.sin(t)).dp, y = 18.dp)
+                    "Glass 0123", fontSize = 40.sp, fontWeight = FontWeight.Bold,
+                    color = (if (p.isDark) Color.White else Color(0xFF111114)),
+                    modifier = Modifier.offset(x = 26.dp, y = 16.dp)
                 )
             }
 
@@ -116,8 +108,10 @@ fun GlassLabScreen(onBack: (() -> Unit)? = null) {
                 GlassSurface(
                     backdropOverride = previewBackdrop,
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(24.dp),
-                    tintAlphaOverride = 0.14f,
+                    shape = RoundedCornerShape(s.glassCorner.dp.coerceIn(8.dp, 40.dp)),
+                    tintAlphaOverride = null,
+                    refractBackdrop = true,
+                    shadowRadius = 0.dp,
                     contentPadding = PaddingValues(14.dp)
                 ) {
                     Column {
@@ -126,7 +120,7 @@ fun GlassLabScreen(onBack: (() -> Unit)? = null) {
                         Text("折射与柔光实时生效", fontSize = 14.sp, color = p.ink, fontWeight = FontWeight.SemiBold)
                     }
                 }
-                GlassSurface(backdropOverride = previewBackdrop, shape = CircleShape, tintAlphaOverride = 0.12f, contentPadding = PaddingValues(15.dp)) {
+                GlassSurface(backdropOverride = previewBackdrop, shape = CircleShape, tintAlphaOverride = null, refractBackdrop = true, shadowRadius = 0.dp, contentPadding = PaddingValues(15.dp)) {
                     Text("Aa", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = p.ink)
                 }
             }
@@ -136,9 +130,9 @@ fun GlassLabScreen(onBack: (() -> Unit)? = null) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             listOf(
                 Triple("纯固态卡", 0f, 0f),
-                Triple("薄雾玻璃", 0.50f, 14f),
-                Triple("液态玻璃", 0.88f, 24f),
-                Triple("水滴通透", 1.00f, 32f)
+                Triple("薄雾玻璃", 0.50f, 12f),
+                Triple("液态玻璃", 0.88f, 28f),
+                Triple("水滴通透", 1.00f, 48f)
             ).forEach { (label, strength, ref) ->
                 val sel = kotlin.math.abs(s.glassStrength - strength) < 0.06f
                 GlassSurface(
@@ -148,8 +142,8 @@ fun GlassLabScreen(onBack: (() -> Unit)? = null) {
                         SettingsRepo.updateSettings {
                             it.copy(
                                 glassStrength = strength, glassRefraction = ref,
-                                glassBlur = if (strength == 0f) 0f else 10f,
-                                glassTintAlpha = if (strength == 0f) 0.5f else 0.16f,
+                                glassBlur = if (strength == 0f) 0f else if (strength < 0.6f) 28f else if (strength > 0.95f) 6f else 20f,
+                                glassTintAlpha = if (strength == 0f) 0.5f else if (strength < 0.6f) 0.72f else if (strength > 0.95f) 0.12f else 0.42f,
                                 glassChromatic = strength > 0f, glassDepth = strength > 0f
                             )
                         }
@@ -170,8 +164,8 @@ fun GlassLabScreen(onBack: (() -> Unit)? = null) {
         GlassSurface {
             Column {
                 GlassSlider("玻璃强度", s.glassStrength, 0f..1f, { v -> SettingsRepo.updateSettings { it.copy(glassStrength = v) } }, "${(s.glassStrength * 100).toInt()}%")
-                GlassSlider("背景模糊", s.glassBlur, 4f..40f, { v -> SettingsRepo.updateSettings { it.copy(glassBlur = v) } }, "${s.glassBlur.toInt()} dp")
-                GlassSlider("边缘折射", s.glassRefraction, 0f..40f, { v -> SettingsRepo.updateSettings { it.copy(glassRefraction = v) } }, "${s.glassRefraction.toInt()} dp")
+                GlassSlider("背景模糊", s.glassBlur, 0f..40f, { v -> SettingsRepo.updateSettings { it.copy(glassBlur = v) } }, "${s.glassBlur.toInt()} dp")
+                GlassSlider("边缘折射", s.glassRefraction, 0f..60f, { v -> SettingsRepo.updateSettings { it.copy(glassRefraction = v) } }, "${s.glassRefraction.toInt()} dp")
                 GlassSlider("底色浓度", s.glassTintAlpha, 0.05f..0.85f, { v -> SettingsRepo.updateSettings { it.copy(glassTintAlpha = v) } }, "${(s.glassTintAlpha * 100).toInt()}%")
                 GlassSlider("圆角大小", s.glassCorner, 10f..36f, { v -> SettingsRepo.updateSettings { it.copy(glassCorner = v) } }, "${s.glassCorner.toInt()} dp")
             }

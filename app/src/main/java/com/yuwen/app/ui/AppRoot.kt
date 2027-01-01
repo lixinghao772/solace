@@ -294,7 +294,7 @@ private fun BottomGlassBar(currentRoute: String, dockBackdrop: com.kyant.backdro
         modifier = modifier
             .fillMaxWidth()
             .height(70.dp)
-            .yuwenGlass(dockBackdrop, barShape, tint = p.surface, tintAlphaOverride = if (p.isDark) 0.30f else 0.16f, shadowRadius = 14.dp, highlightBoost = 1.2f, refractBackdrop = true)
+            .yuwenGlass(dockBackdrop, barShape, tint = p.surface, tintAlphaOverride = null, shadowRadius = 0.dp, refractBackdrop = true)
             .padding(horizontal = 6.dp, vertical = 6.dp)
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -310,8 +310,9 @@ private fun BottomGlassBar(currentRoute: String, dockBackdrop: com.kyant.backdro
                     .offset(x = indX)
                     .width(segW)
                     .fillMaxHeight()
-                    .padding(horizontal = 4.dp)
-                    .yuwenGlass(dockBackdrop, RoundedCornerShape(28.dp), tint = p.surface, tintAlphaOverride = if (p.isDark) 0.45f else 0.42f, shadowRadius = 6.dp, refractBackdrop = true)
+                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(if (p.isDark) Color(0x24FFFFFF) else Color(0x146E93C8))
             )
             Row(modifier = Modifier.fillMaxSize()) {
                 BOTTOM_TABS.forEachIndexed { idx, tab ->

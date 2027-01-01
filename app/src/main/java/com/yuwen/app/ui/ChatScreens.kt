@@ -645,7 +645,7 @@ fun ChatScreen(charId: String, onBack: () -> Unit) {
                 .padding(horizontal = 12.dp, vertical = 8.dp)
                 .fillMaxWidth()
                 .height(50.dp)
-                .yuwenGlass(chatBarBackdrop, RoundedCornerShape(26.dp), tint = p.surface, tintAlphaOverride = if (p.isDark) 0.62f else 0.56f, shadowRadius = 12.dp, refractBackdrop = true)
+                .yuwenGlass(chatBarBackdrop, RoundedCornerShape(26.dp), tint = p.surface, tintAlphaOverride = null, shadowRadius = 0.dp, refractBackdrop = true)
                 .padding(horizontal = 4.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -784,7 +784,7 @@ fun ChatScreen(charId: String, onBack: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .yuwenGlass(chatBarBackdrop, RoundedCornerShape(28.dp), tint = p.surface, tintAlphaOverride = if (p.isDark) 0.58f else 0.50f, shadowRadius = 12.dp, refractBackdrop = true)
+                    .yuwenGlass(chatBarBackdrop, RoundedCornerShape(28.dp), tint = p.surface, tintAlphaOverride = null, shadowRadius = 0.dp, refractBackdrop = true)
                     .padding(horizontal = 4.dp, vertical = 3.dp)
             ) {
                 IconButton(onClick = { showStickerPanel = !showStickerPanel }, modifier = Modifier.size(36.dp)) {

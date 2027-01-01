@@ -1,6 +1,6 @@
 # solace.
 
-# [⬇ 点这里下载安装包 APK（最新 v0.5.2）](https://github.com/lixinghao772/solace/releases/latest/download/solace.apk)
+# [⬇ 点这里下载安装包 APK（最新 v0.5.3）](https://github.com/lixinghao772/solace/releases/latest/download/solace.apk)
 
 **安卓直装，覆盖安装保留数据。也可以去 [官网下载](https://lixinghao772.github.io/) 或 [全部版本 Releases](https://github.com/lixinghao772/solace/releases/latest)。**
 

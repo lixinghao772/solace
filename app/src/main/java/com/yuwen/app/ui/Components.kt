@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -96,36 +97,53 @@ fun Modifier.yuwenGlass(
     val baseTint = tint ?: p.glassTint
 
     if (refractBackdrop && backdrop != null && strength >= 0.03f) {
-        val blurPx = maxOf(s.glassBlur * strength, 16f * strength).coerceIn(6f, 28f).dp
-        val refH = (s.glassRefraction * 0.18f * strength).coerceIn(4f, 12f).dp
-        val refA = (s.glassRefraction * 0.24f * strength).coerceIn(4f, 16f).dp
-        val barAlpha = tintAlphaOverride ?: if (p.isDark) 0.52f else 0.42f
-        return this.drawBackdrop(
+        val dens = LocalDensity.current.density
+        val blurPx = (s.glassBlur * (0.4f + 0.6f * strength)).coerceIn(0f, 40f) * dens
+        val refH = (s.glassRefraction * 0.95f * (0.3f + 0.7f * strength)).coerceIn(0f, 75f) * dens
+        val refA = (s.glassRefraction * 1.35f * (0.3f + 0.7f * strength)).coerceIn(0f, 100f) * dens
+        val barAlpha = (tintAlphaOverride ?: if (p.isDark) (s.glassTintAlpha * 0.85f + 0.15f) else s.glassTintAlpha).coerceIn(0.03f, 0.95f)
+        val edgeW = (0.6f + (s.glassRefraction / 60f).coerceIn(0f, 1f) * 1.4f * strength).dp
+        val edgeColor = if (p.isDark) Color(0x4AFFFFFF) else Color(0xFFB8CCE4).copy(alpha = 0.75f)
+        var m = this.drawBackdrop(
             backdrop = backdrop,
             shape = { shape },
             effects = {
-                if (blurPx > 0.5.dp) blur(blurPx.toPx())
-                lens(refractionHeight = refH.toPx(), refractionAmount = refA.toPx(), depthEffect = s.glassDepth, chromaticAberration = s.glassChromatic)
+                if (blurPx > 0.5f) blur(blurPx)
+                if (refH > 0.5f || refA > 0.5f) {
+                    lens(refractionHeight = refH, refractionAmount = refA, depthEffect = s.glassDepth, chromaticAberration = s.glassChromatic)
+                }
             },
-            highlight = { Highlight.Default.copy(alpha = (0.15f * highlightBoost).coerceIn(0f, 0.25f)) },
-            shadow = { Shadow(radius = shadowRadius.coerceAtMost(12.dp), offset = DpOffset(0.dp, 1.5.dp), color = Color.Black.copy(alpha = if (p.isDark) 0.24f else 0.05f)) },
-            onDrawSurface = { drawRect(baseTint.copy(alpha = barAlpha.coerceIn(0f, 0.88f))) }
+            highlight = { Highlight.Default.copy(alpha = 0f) },
+            shadow = { Shadow(radius = 0.dp, offset = DpOffset(0.dp, 0.dp), color = Color.Transparent) },
+            onDrawSurface = { drawRect(baseTint.copy(alpha = barAlpha)) }
         )
+        if (edgeW > 0.dp) m = m.border(edgeW, edgeColor, shape)
+        return m
     }
 
+    // Local glass on solid canvas: zero Modifier.shadow (prevents shadow bleed through translucent fill),
+    // uniform interior fill driven linearly by glassTintAlpha, prism rim width driven by glassRefraction.
+    if (strength < 0.03f) {
+        return this
+            .background(p.surface.copy(alpha = 1f), shape)
+            .border(0.8.dp, p.hairline, shape)
+    }
+    val bodyColor = tint ?: (if (p.isDark) p.glassTint else Color(0xFFD8E6F8))
     val fillAlpha = when {
         tintAlphaOverride != null -> tintAlphaOverride.coerceIn(0f, 1f)
-        isBubble -> if (p.isDark) 0.62f else 0.78f
-        else -> if (p.isDark) 0.56f else 0.72f
+        isBubble -> (0.78f + s.glassTintAlpha * 0.18f).coerceIn(0.7f, 0.96f)
+        tint != null -> (s.glassTintAlpha * 0.9f).coerceIn(0.2f, 0.92f)
+        else -> (s.glassTintAlpha * 0.64f).coerceIn(0.03f, 0.85f)
     }
-    var m = this
-    val sh = shadowRadius.coerceIn(0.dp, 10.dp)
-    if (sh > 0.dp) {
-        m = m.shadow(sh, shape, clip = false, ambientColor = Color(0x0E000000), spotColor = Color(0x17000000))
+    val rimW = (0.55f + (s.glassRefraction / 60f).coerceIn(0f, 1f) * 1.8f * strength).dp
+    val rimBrush = if (p.isDark) {
+        Brush.linearGradient(listOf(Color(0x38FFFFFF), Color(0x1AFFFFFF), Color(0x30FFFFFF)))
+    } else {
+        Brush.linearGradient(listOf(Color(0x8EB8CCE4), Color(0x74D6E2F2), Color(0x8EA8C2E0)))
     }
-    return m
-        .background(baseTint.copy(alpha = fillAlpha), shape)
-        .border(0.5.dp, if (p.isDark) Color(0x22FFFFFF) else Color(0x12000000), shape)
+    return this
+        .background(bodyColor.copy(alpha = fillAlpha), shape)
+        .border(rimW, rimBrush, shape)
 }
 
 @Composable
@@ -260,7 +278,10 @@ fun YuwenTextField(
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier.fillMaxWidth().then(if (SettingsRepo.settings.value.glassStrength > 0.03f) Modifier.yuwenGlass(LocalBackdrop.current, RoundedCornerShape(14.dp), tint = p.surface, tintAlphaOverride = 0.12f, shadowRadius = 3.dp) else Modifier),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(if (p.isDark) Color(0xFF242429) else Color(0xFFF3F6FB), RoundedCornerShape(14.dp))
+                .border(0.8.dp, if (p.isDark) Color(0xFF34343C) else Color(0xFFE1E8F2), RoundedCornerShape(14.dp)),
             placeholder = { if (placeholder.isNotBlank()) Text(placeholder, color = p.faint, fontSize = 13.sp) },
             singleLine = singleLine,
             minLines = minLines,
@@ -270,9 +291,9 @@ fun YuwenTextField(
             shape = RoundedCornerShape(14.dp),
             textStyle = LocalTextStyle.current.copy(color = p.ink, fontSize = 14.sp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = Color.Transparent,
-                unfocusedContainerColor = Color.Transparent,
-                disabledContainerColor = Color.Transparent,
+                focusedContainerColor = if (p.isDark) Color(0xFF242429) else Color(0xFFF3F6FB),
+                unfocusedContainerColor = if (p.isDark) Color(0xFF242429) else Color(0xFFF3F6FB),
+                disabledContainerColor = if (p.isDark) Color(0xFF242429) else Color(0xFFF3F6FB),
                 focusedTextColor = p.ink,
                 unfocusedTextColor = p.ink,
                 focusedBorderColor = Color.Transparent,
@@ -351,7 +372,7 @@ fun ScreenScaffold(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp)
-                .yuwenGlass(headBg, RoundedCornerShape(24.dp), tint = p.surface, tintAlphaOverride = if (p.isDark) 0.34f else 0.18f, shadowRadius = 10.dp, refractBackdrop = true)
+                .yuwenGlass(headBg, RoundedCornerShape(24.dp), tint = p.surface, tintAlphaOverride = null, shadowRadius = 0.dp, refractBackdrop = true)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -380,7 +401,7 @@ fun YuwenSegmented(
         modifier = modifier
             .fillMaxWidth()
             .height(40.dp)
-            .yuwenGlass(LocalBackdrop.current, RoundedCornerShape(12.dp), tint = p.surface, tintAlphaOverride = 0.12f, shadowRadius = 4.dp)
+            .yuwenGlass(LocalBackdrop.current, RoundedCornerShape(12.dp), tint = if (p.isDark) p.surface else Color(0xFFE4ECF7), tintAlphaOverride = 0.55f, shadowRadius = 0.dp)
             .padding(3.dp)
     ) {
         val segW = (maxWidth - 6.dp) / n

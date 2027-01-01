@@ -51,6 +51,20 @@ object SettingsRepo {
             )
             sp.edit().putInt("cfg_schema", 5).putString(KEY_JSON, loaded.toJson().toString()).commit()
         }
+        if (sp.getInt("cfg_schema", 1) < 6) {
+            loaded = loaded.copy(
+                glassStrength = 0.88f, glassBlur = 24f, glassRefraction = 26f,
+                glassTintAlpha = 0.68f, glassChromatic = true, glassDepth = true
+            )
+            sp.edit().putInt("cfg_schema", 6).putString(KEY_JSON, loaded.toJson().toString()).commit()
+        }
+        if (sp.getInt("cfg_schema", 1) < 7) {
+            loaded = loaded.copy(
+                glassStrength = 0.88f, glassBlur = 28f, glassRefraction = 26f,
+                glassTintAlpha = 0.80f, glassChromatic = true, glassDepth = true
+            )
+            sp.edit().putInt("cfg_schema", 7).putString(KEY_JSON, loaded.toJson().toString()).commit()
+        }
         settings.value = loaded
         pendingPills.value = try {
             val po = org.json.JSONObject(sp.getString("pills_json", "{}") ?: "{}")

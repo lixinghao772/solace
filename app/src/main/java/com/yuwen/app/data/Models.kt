@@ -167,10 +167,10 @@ data class AppSettings(
     val priceInPerM: Double = 0.0,   // 元 / 百万 Token，免费模型为 0
     val priceOutPerM: Double = 0.0,
     // 液态玻璃 & 纯色质感
-    val glassStrength: Float = 1f,
-    val glassBlur: Float = 4f,
-    val glassRefraction: Float = 36f,
-    val glassTintAlpha: Float = 0.05f,
+    val glassStrength: Float = 0.88f,
+    val glassBlur: Float = 28f,
+    val glassRefraction: Float = 26f,
+    val glassTintAlpha: Float = 0.80f,
     val glassChromatic: Boolean = true,
     val glassDepth: Boolean = true,
     val glassCorner: Float = 26f,
